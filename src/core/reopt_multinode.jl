@@ -283,7 +283,7 @@ function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}})
         end
 		
 		if !isempty(p.techs.water_power)
-			add_water_power_constraints(m,p; _n=_n)
+			add_water_power_storage_constraints(m,p; _n=_n)
 		end
 
 		if "downstream_reservoir" in p.s.water_storage

@@ -3,7 +3,7 @@
 const WATER_DENSITY_KG_PER_CUBIC_METERS = 998
 const GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS = 9.81
 
-function add_water_power_constraints(m,p; _n="")
+function add_water_power_storage_constraints(m,p; _n="")
 	@info "Adding constraints for water_power"
 	
 	if p.s.water_power.water_power_mathematical_representation == "average_efficiency" # This is a simplified constraint that uses an average conversion for water flow and kW output
