@@ -15,9 +15,9 @@
     minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second::Real=0,
     minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second::Real=0.0,
     maximum_water_flow_per_turbine_cubic_meters_per_second::Real=50.0,
-    minimum_operating_hours_during_each_on_cycle_individual_turbine::Real=1.0, # the minimum time (in hours) that an invidual turbine must run for each time it is turned on. Must be a multiple of the time step length (1 / time_steps_per_hour).
-    minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output::Real=0.0,
-    minimum_turbine_off_hours_during_each_off_cycle_individual_turbine::Real=0.0,
+    minimum_operating_hours_during_each_on_cycle_individual_turbine::Union{Nothing,Real}=nothing, # the minimum time (in hours) that an invidual turbine must run for each time it is turned on. Must be a multiple of the time step length (1 / time_steps_per_hour).
+    minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output::Union{Nothing,Real}=nothing,
+    minimum_turbine_off_hours_during_each_off_cycle_individual_turbine::Union{Nothing,Real}=nothing,
     turbine_om_cost_per_kw::Real=0,
     turbine_total_rebate_per_kw::Real=0,
 
@@ -34,7 +34,7 @@
     pump_kw_to_turbine_kw_ratio_for_reversible_pumps::Real=1.0, # Define the maximum power ratio of the pumps to the turbines, if reversible pumps are being modeled
     minimum_water_flow_per_pump_if_operating_cubic_meters_per_second::Real=0,
     maximum_water_flow_cubic_meters_per_second_per_pump::Real=1000000,
-    minimum_operating_hours_during_each_on_cycle_individual_pump::Real=1,
+    minimum_operating_hours_during_each_on_cycle_individual_pump::Union{Nothing,Real}=nothing,
     pump_total_rebate_per_kw::Real=0,
     
     # Additional inputs
@@ -64,9 +64,9 @@ Base.@kwdef struct WaterPowerDefaults <: AbstractWaterPowerDefaults
     minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second::Real=0
     minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second::Real=0.0
     maximum_water_flow_per_turbine_cubic_meters_per_second::Real=50.0
-    minimum_operating_hours_during_each_on_cycle_individual_turbine::Real=1.0
-    minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output::Real=0.0
-    minimum_turbine_off_hours_during_each_off_cycle_individual_turbine::Real=0.0
+    minimum_operating_hours_during_each_on_cycle_individual_turbine::Union{Nothing,Real}=nothing
+    minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output::Union{Nothing,Real}=nothing
+    minimum_turbine_off_hours_during_each_off_cycle_individual_turbine::Union{Nothing,Real}=nothing
     turbine_om_cost_per_kw::Real=0
     turbine_total_rebate_per_kw::Real=0
 
@@ -83,7 +83,7 @@ Base.@kwdef struct WaterPowerDefaults <: AbstractWaterPowerDefaults
     pump_kw_to_turbine_kw_ratio_for_reversible_pumps::Real=1.0
     minimum_water_flow_per_pump_if_operating_cubic_meters_per_second::Real=0
     maximum_water_flow_cubic_meters_per_second_per_pump::Real=1000000
-    minimum_operating_hours_during_each_on_cycle_individual_pump::Real=1
+    minimum_operating_hours_during_each_on_cycle_individual_pump::Union{Nothing,Real}=nothing
     pump_total_rebate_per_kw::Real=0
 
     # Additional inputs
@@ -200,19 +200,21 @@ mutable struct WaterPower <: AbstractWaterPower
             ("minimum_turbine_off_hours_during_each_off_cycle_individual_turbine", water_power.minimum_turbine_off_hours_during_each_off_cycle_individual_turbine),
         ]
         for (input_name, input_hours) in duration_inputs_hours
-            if (input_hours < 0) || (!is_multiple_of(input_hours, time_step_length_hours))
-                throw(@error("If time_steps_per_hour is $(time_steps_per_hour), then $(input_name) must be a non-negative multiple of $(time_step_length_hours) hours."))
+            if !(isnothing(input_hours))
+                if (input_hours < 0) || (!is_multiple_of(input_hours, time_step_length_hours))
+                    throw(@error("If time_steps_per_hour is $(time_steps_per_hour), then $(input_name) must be a non-negative multiple of $(time_step_length_hours) hours."))
+                end
             end
         end
 
         minimum_operating_time_steps_during_each_on_cycle_individual_pump = 
-            round(Int, water_power.minimum_operating_hours_during_each_on_cycle_individual_pump * time_steps_per_hour)
+            water_power.minimum_operating_hours_during_each_on_cycle_individual_pump == nothing ? 1 : round(Int, water_power.minimum_operating_hours_during_each_on_cycle_individual_pump * time_steps_per_hour)
         minimum_operating_time_steps_during_each_on_cycle_individual_turbine = 
-            round(Int, water_power.minimum_operating_hours_during_each_on_cycle_individual_turbine * time_steps_per_hour)
+            water_power.minimum_operating_hours_during_each_on_cycle_individual_turbine == nothing ? 1 : round(Int, water_power.minimum_operating_hours_during_each_on_cycle_individual_turbine * time_steps_per_hour)
         minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output = 
-            round(Int, water_power.minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output * time_steps_per_hour)
+            water_power.minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output == nothing ? 1 : round(Int, water_power.minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output * time_steps_per_hour)
         minimum_turbine_off_time_steps_during_each_off_cycle_individual_turbine = 
-            round(Int, water_power.minimum_turbine_off_hours_during_each_off_cycle_individual_turbine * time_steps_per_hour)
+            water_power.minimum_turbine_off_hours_during_each_off_cycle_individual_turbine == nothing ? 1 : round(Int, water_power.minimum_turbine_off_hours_during_each_off_cycle_individual_turbine * time_steps_per_hour)
             
         return new(
             water_power.number_of_turbines,
