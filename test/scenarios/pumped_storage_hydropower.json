@@ -21,9 +21,9 @@
         "minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second": 0, 
         "maximum_water_flow_per_turbine_cubic_meters_per_second": 10000,  
         "minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second": 0, 
-        "minimum_operating_time_steps_during_each_on_cycle_individual_turbine": 1,
-        "minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output": 1,
-        "minimum_turbine_off_time_steps_during_each_off_cycle_individual_turbine": 1,
+        "minimum_operating_hours_during_each_on_cycle_individual_turbine": 1,
+        "minimum_operating_hours_during_each_on_cycle_peak_individual_turbine_output": 1,
+        "minimum_turbine_off_hours_during_each_off_cycle_individual_turbine": 1,
 
         "number_of_pumps": 1,
         "pump_min_kw": 10,
@@ -35,7 +35,7 @@
         "pump_head_meters": 1000,
         "pump_head_loss_meters": 50,
         "pump_kw_to_turbine_kw_ratio_for_reversible_pumps": 1.0,
-        "minimum_operating_time_steps_during_each_on_cycle_individual_pump": 1,
+        "minimum_operating_hours_during_each_on_cycle_individual_pump": 1,
         "minimum_water_flow_per_pump_if_operating_cubic_meters_per_second": 0, 
         "maximum_water_flow_cubic_meters_per_second_per_pump": 10000,
 
