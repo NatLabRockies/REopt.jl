@@ -214,7 +214,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 
 	# Create an array of binary variable names for turbine or turbine and pumps
 	dvs = []
-	if !isempty(p.techs.water_power_pumps)
+	if !isempty(p.techs.water_power_pumps) && ("downstream_reservoir" in p.s.water_storage)
 		dvs = ["binTurbineActive"*_n,"binPumpingWaterActive"*_n]
 	else
 		dvs = ["binTurbineActive"*_n]
@@ -255,22 +255,12 @@ function add_water_power_storage_constraints(m,p; _n="")
 			error("A solver that can handle indicator constraints must be used if minimum_turbine_off_time_steps_during_each_off_cycle_individual_turbine is set to greater than 1")
 		end
 
-		for dv in dvs
-			if dv == "binTurbineActive"*_n
-				variable = Symbol("dvWaterOutFlow"*_n)
-				techs = p.techs.water_power_turbines
-			elseif dv == "binPumpingWaterActive"*_n
-				variable = Symbol("dvPumpedWaterFlow"*_n)
-				techs = p.techs.water_power_pumps
-			else
-				error("Error in applying the local maximum operating time constraint")
+		variable = Symbol("dvWaterOutFlow"*_n)
+		for t in p.techs.water_power_turbines, ts in (2 + p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output):Int(length(p.time_steps))
+			for i in 1:p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output
+				@constraint(m, m[Symbol("indicator_turn_down"*_n)][t, ts] => {m[variable][t, ts-i] == m[variable][t,ts-i-1]})
 			end
-			for t in techs, ts in (2 + p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output):Int(length(p.time_steps))
-				for i in 1:p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output
-					@constraint(m, m[Symbol("indicator_turn_down"*_n)][t, ts, dv] => {m[variable][t, ts-i] == m[variable][t,ts-i-1]})
-				end
-				@constraint(m, !m[Symbol("indicator_turn_down"*_n)][t, ts, dv] => { m[variable][t,ts] >= m[variable][t,ts-1]  })
-			end
+			@constraint(m, !m[Symbol("indicator_turn_down"*_n)][t, ts] => { m[variable][t,ts] >= m[variable][t,ts-1]  })
 		end
 	end
 

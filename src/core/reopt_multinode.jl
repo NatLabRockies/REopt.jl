@@ -196,15 +196,23 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 
 			end
 
+			# Create an array of binary variable names for turbine or turbine and pumps
+			dvs = []
+			if !isempty(p.techs.water_power_pumps) && ("downstream_reservoir" in p.s.water_storage)
+				dvs = ["binTurbineActive"*_n,"binPumpingWaterActive"*_n]
+			else
+				dvs = ["binTurbineActive"*_n]
+			end
+
 			if p.s.water_power.minimum_turbine_off_time_steps_during_each_off_cycle_individual_turbine > 1
 				dv = "indicator_turbine_turn_off"*_n
 				m[Symbol(dv)] = @variable(m, [t in p.techs.water_power_turbines, ts in p.time_steps],base_name=dv, Bin)
 			end
 			if p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output > 1
 				dv = "indicator_turn_down"*_n
-				m[Symbol(dv)] = @variable(m, [t in p.techs.water_power_turbines, ts in p.time_steps, dv in dvs], base_name=dv, Bin)	
+				m[Symbol(dv)] = @variable(m, [t in p.techs.water_power_turbines, ts in p.time_steps], base_name=dv, Bin)	
 			end
-			if p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_individual_turbine > 1
+			if (p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_individual_turbine > 1) || (p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_individual_pump > 1)
 				dv = "indicator_min_operating_time"*_n
 				m[Symbol(dv)] = @variable(m, [t in p.techs.water_power, ts in p.time_steps, dv in dvs], base_name=dv, Bin)
 			end
