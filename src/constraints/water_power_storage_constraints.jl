@@ -3,6 +3,22 @@
 const WATER_DENSITY_KG_PER_CUBIC_METERS = 998
 const GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS = 9.81
 
+# kW of turbine electric output per cubic meter per second of water flow, for the "average_efficiency" representation.
+# The "1 - (i/10000)" factor is for turbine prioritization. Used by the normal and the outage (microgrid) constraints.
+function water_turbine_kw_per_cubic_meter_per_second(p, i::Int)
+	wp = p.s.water_power
+	return 0.001 * WATER_DENSITY_KG_PER_CUBIC_METERS * GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS *
+		wp.turbine_average_efficiency_fraction * (wp.turbine_head_meters - wp.turbine_head_loss_meters) * (1 - (i/10000))
+end
+
+# kW of pump electric input per cubic meter per second of pumped water flow, for the "average_efficiency" representation.
+# The "1 - (i/1000)" factor is for pump prioritization. Used by the normal and the outage (microgrid) constraints.
+function water_pump_kw_per_cubic_meter_per_second(p, i::Int)
+	wp = p.s.water_power
+	return 0.001 * WATER_DENSITY_KG_PER_CUBIC_METERS * GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS *
+		wp.pump_average_efficiency_fraction * (wp.pump_head_meters + wp.pump_head_loss_meters) * (1 - (i/1000))
+end
+
 function add_water_power_storage_constraints(m,p; _n="")
 	@info "Adding constraints for water_power"
 	
@@ -11,10 +27,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 
 		for (t_i, t) in enumerate(p.techs.water_power_turbines)
 			@constraint(m, [ts in p.time_steps],
-					m[Symbol("dvRatedProduction"*_n)][t,ts] == 0.001 * WATER_DENSITY_KG_PER_CUBIC_METERS * GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS * 
-																			m[Symbol("dvWaterOutFlow"*_n)][t,ts] * 
-																			p.s.water_power.turbine_average_efficiency_fraction * 
-																			(p.s.water_power.turbine_head_meters - p.s.water_power.turbine_head_loss_meters) * (1- (t_i/10000))  # the "1 - (t_i/10000)" is for turbine prioritization
+					m[Symbol("dvRatedProduction"*_n)][t,ts] == water_turbine_kw_per_cubic_meter_per_second(p, t_i) * m[Symbol("dvWaterOutFlow"*_n)][t,ts]
 						)
 		end
 
@@ -185,10 +198,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 			# Conversion between pumped water flow rate and power input into the pump
 			for t in 1:Int(length(p.techs.water_power_pumps))
 				@constraint(m, [ts in p.time_steps], 
-										m[Symbol("dvPumpPowerInput"*_n)][p.techs.water_power_pumps[t], ts] == 0.001 * WATER_DENSITY_KG_PER_CUBIC_METERS * GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS * 
-																				m[Symbol("dvPumpedWaterFlow"*_n)][p.techs.water_power_pumps[t], ts] * 
-																				p.s.water_power.pump_average_efficiency_fraction * 
-																				(p.s.water_power.pump_head_meters + p.s.water_power.pump_head_loss_meters) * (1- (t/1000))  # the "1 - (t/1000)" is for pump prioritization
+										m[Symbol("dvPumpPowerInput"*_n)][p.techs.water_power_pumps[t], ts] == water_pump_kw_per_cubic_meter_per_second(p, t) * m[Symbol("dvPumpedWaterFlow"*_n)][p.techs.water_power_pumps[t], ts]
 							)
 			end
 		end

@@ -459,6 +459,9 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 			fix_MG_storage_variables(m,p)
 		end
 		add_cannot_have_MG_with_only_PVwind_constraints(m,p)
+		if !isempty(p.techs.water_power)
+			add_MG_water_power_constraints(m,p)
+		end
 		add_MG_size_constraints(m,p)
 		
 		m[:ExpectedMGFuelCost] = 0
@@ -817,6 +820,25 @@ function add_variables!(m::JuMP.AbstractModel, p::REoptInputs)
 			binMGGenIsOnInTS[S, tZeros, outage_time_steps], Bin
             binMGCHPIsOnInTS[S, tZeros, outage_time_steps], Bin
             dvMGCHPFuelBurnYIntercept[S, tZeros] >= 0
+		end
+
+		if !isempty(p.techs.water_power)
+			@variables m begin
+				dvMGWaterOutFlow[p.techs.water_power_turbines, S, tZeros, outage_time_steps] >= 0 # Water flow through each turbine during each outage time step [m^3/s]
+				dvMGSpillwayWaterFlow[S, tZeros, outage_time_steps] >= 0 # Spillway water flow during each outage time step [m^3/s]
+				dvMGWaterVolume[S, tZeros, 0:max_outage_duration] >= 0 # Upstream reservoir water volume during the outage [m^3]
+			end
+			if "downstream_reservoir" in p.s.water_storage
+				@variables m begin
+					dvMGDownstreamWaterVolume[S, tZeros, 0:max_outage_duration] >= 0 # Downstream reservoir water volume during the outage [m^3]
+					dvMGDownstreamWaterOutflow[S, tZeros, outage_time_steps] >= 0 # Water flow out of the downstream reservoir [m^3/s]
+					dvMGPumpedWaterFlow[p.techs.water_power_pumps, S, tZeros, outage_time_steps] >= 0 # Water flow through each pump during the outage [m^3/s]
+					dvMGPumpPowerInput[p.techs.water_power_pumps, S, tZeros, outage_time_steps] >= 0 # Electric power input into each pump during the outage [kW]
+				end
+				if !isempty(p.techs.water_power_pumps)
+					@variable(m, binMGTurbineOrPump[S, tZeros, outage_time_steps], Bin) # 1 if turbines (not pumps) can operate in the outage time step, 0 if pumps can operate
+				end
+			end
 		end
 	end
 

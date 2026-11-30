@@ -1,8 +1,12 @@
 # REopt®, Copyright (c) Alliance for Energy Innovation, LLC. See also https://github.com/NatLabRockies/REopt.jl/blob/master/LICENSE.
 function add_dv_UnservedLoad_constraints(m,p)
+    # Pumps only have outage variables when water power with a downstream reservoir is modeled; their electric input is an added load
+    pumps_with_outage_load = haskey(m, :dvMGPumpPowerInput) ? p.techs.water_power_pumps : String[]
+
     # Effective load balance
     @constraint(m, [s in p.s.electric_utility.scenarios, tz in p.s.electric_utility.outage_start_time_steps, ts in p.s.electric_utility.outage_time_steps],
         m[:dvUnservedLoad][s, tz, ts] == p.s.electric_load.critical_loads_kw[time_step_wrap_around(tz+ts-1, time_steps_per_hour=p.s.settings.time_steps_per_hour)]
+        + sum(m[:dvMGPumpPowerInput][pump, s, tz, ts] for pump in pumps_with_outage_load)
         - sum(  m[:dvMGRatedProduction][t, s, tz, ts] * (p.production_factor[t, time_step_wrap_around(tz+ts-1, time_steps_per_hour=p.s.settings.time_steps_per_hour)] + p.unavailability[t][time_step_wrap_around(tz+ts-1, time_steps_per_hour=p.s.settings.time_steps_per_hour)]) * p.levelization_factor[t]
               - m[:dvMGProductionToStorage][t, s, tz, ts] - m[:dvMGCurtail][t, s, tz, ts]
             for t in p.techs.elec
@@ -364,8 +368,10 @@ end
 
 
 function add_cannot_have_MG_with_only_PVwind_constraints(m, p)
-    dispatchable_techs = union(p.techs.gen, p.techs.chp)
-    renewable_techs = setdiff(p.techs.elec, dispatchable_techs)
+    # Water power turbines are dispatchable (their output is limited by stored water, not by a resource profile).
+    # Pumps are loads in the microgrid and do not generate, so they are not generation techs here.
+    dispatchable_techs = union(p.techs.gen, p.techs.chp, p.techs.water_power_turbines)
+    renewable_techs = setdiff(p.techs.elec, dispatchable_techs, p.techs.water_power_pumps)
     # can't "turn down" renewable_techs
     if !isempty(renewable_techs)
         if solver_is_compatible_with_indicator_constraints(p.s.settings.solver_name)
@@ -390,6 +396,142 @@ function add_cannot_have_MG_with_only_PVwind_constraints(m, p)
         else
             @constraint(m, [t in renewable_techs, s in p.s.electric_utility.scenarios, tz in p.s.electric_utility.outage_start_time_steps, ts in p.s.electric_utility.outage_time_steps],
                 m[:binMGStorageUsed] >= m[:binMGTechUsed][t]
+            )
+        end
+    end
+end
+
+
+function add_MG_water_power_constraints(m, p)
+    # This function is based on the contraints in the non-outage water power code. This function was generated with the assistance of AI.
+    eu = p.s.electric_utility
+    S = eu.scenarios
+    tZeros = eu.outage_start_time_steps
+    outage_time_steps = eu.outage_time_steps
+    max_outage_duration = maximum(eu.outage_durations)
+    time_steps_per_hour = p.s.settings.time_steps_per_hour
+    seconds_per_time_step = 3600 / time_steps_per_hour
+    grid_time_step(tz, ts) = time_step_wrap_around(tz+ts-1, time_steps_per_hour=time_steps_per_hour)
+
+    wp = p.s.water_power
+    upstream = p.s.upstream_reservoir
+    turbines = p.techs.water_power_turbines
+    has_downstream = "downstream_reservoir" in p.s.water_storage
+    pumps = has_downstream ? p.techs.water_power_pumps : String[]
+
+    if wp.water_power_mathematical_representation != "average_efficiency"
+        error("Invalid input for the water_power_mathematical_representation field")
+    end
+
+    # Pumps consume electricity and cannot act as power generators
+    for pump in p.techs.water_power_pumps, s in S, tz in tZeros, ts in outage_time_steps
+        fix(m[:dvMGRatedProduction][pump, s, tz, ts], 0.0, force=true)
+    end
+
+    # Turbine electric output is proportional to the turbine water flow
+    for (i, t) in enumerate(turbines)
+        @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGRatedProduction][t, s, tz, ts] == water_turbine_kw_per_cubic_meter_per_second(p, i) * m[:dvMGWaterOutFlow][t, s, tz, ts]
+        )
+    end
+
+    # A turbine can only be used in the microgrid if it is selected for microgrid use (and its upgrade cost is paid)
+    @constraint(m, [t in turbines, s in S, tz in tZeros, ts in outage_time_steps],
+        m[:dvMGRatedProduction][t, s, tz, ts] <= p.max_sizes[t] * m[:binMGTechUsed][t]
+    )
+
+    @constraint(m, [t in turbines, s in S, tz in tZeros, ts in outage_time_steps],
+        m[:dvMGWaterOutFlow][t, s, tz, ts] <= wp.maximum_water_flow_per_turbine_cubic_meters_per_second
+    )
+
+    if !isnothing(wp.spillway_maximum_flow_cubic_meters_per_second)
+        @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGSpillwayWaterFlow][s, tz, ts] <= wp.spillway_maximum_flow_cubic_meters_per_second
+        )
+    end
+
+    for s in S
+        @constraint(m, [tz in tZeros, ts in 1:eu.outage_durations[s]],
+            sum(m[:dvMGWaterOutFlow][t, s, tz, ts] for t in turbines) + m[:dvMGSpillwayWaterFlow][s, tz, ts] >=
+                wp.minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second
+        )
+    end
+
+    # Upstream reservoir: the outage starts with (at most) the grid-connected volume at the outage start time step
+    @constraint(m, [s in S, tz in tZeros],
+        m[:dvMGWaterVolume][s, tz, 0] <= m[:dvWaterVolume][tz]
+    )
+
+    @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+        m[:dvMGWaterVolume][s, tz, ts] == m[:dvMGWaterVolume][s, tz, ts-1] + seconds_per_time_step * (
+            upstream.tributary_water_inflow_cubic_meter_per_second[grid_time_step(tz, ts)]
+            - m[:dvMGSpillwayWaterFlow][s, tz, ts]
+            - sum(m[:dvMGWaterOutFlow][t, s, tz, ts] for t in turbines)
+            + sum(m[:dvMGPumpedWaterFlow][pump, s, tz, ts] for pump in pumps)
+        )
+    )
+
+    @constraint(m, [s in S, tz in tZeros, ts in 0:max_outage_duration],
+        m[:dvMGWaterVolume][s, tz, ts] >= upstream.minimum_volume_fraction * m[:dvUpstreamReservoirCapacity]
+    )
+    @constraint(m, [s in S, tz in tZeros, ts in 0:max_outage_duration],
+        m[:dvMGWaterVolume][s, tz, ts] <= upstream.maximum_volume_fraction * m[:dvUpstreamReservoirCapacity]
+    )
+
+    if has_downstream
+        downstream = p.s.downstream_reservoir
+
+        # Downstream reservoir: more water is worse here (less room), so the starting volume equals the grid-connected volume
+        @constraint(m, [s in S, tz in tZeros],
+            m[:dvMGDownstreamWaterVolume][s, tz, 0] == m[:dvDownstreamReservoirWaterVolume][tz]
+        )
+
+        @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGDownstreamWaterVolume][s, tz, ts] == m[:dvMGDownstreamWaterVolume][s, tz, ts-1] + seconds_per_time_step * (
+                downstream.tributary_water_inflow_cubic_meter_per_second[grid_time_step(tz, ts)]
+                + m[:dvMGSpillwayWaterFlow][s, tz, ts]
+                + sum(m[:dvMGWaterOutFlow][t, s, tz, ts] for t in turbines)
+                - sum(m[:dvMGPumpedWaterFlow][pump, s, tz, ts] for pump in pumps)
+                - m[:dvMGDownstreamWaterOutflow][s, tz, ts]
+            )
+        )
+
+        @constraint(m, [s in S, tz in tZeros, ts in 0:max_outage_duration],
+            m[:dvMGDownstreamWaterVolume][s, tz, ts] >= downstream.minimum_volume_fraction * m[:dvDownstreamReservoirCapacity]
+        )
+        @constraint(m, [s in S, tz in tZeros, ts in 0:max_outage_duration],
+            m[:dvMGDownstreamWaterVolume][s, tz, ts] <= downstream.maximum_volume_fraction * m[:dvDownstreamReservoirCapacity]
+        )
+
+        @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGDownstreamWaterOutflow][s, tz, ts] <= downstream.maximum_outflow_cubic_meter_per_second
+        )
+        for s in S
+            @constraint(m, [tz in tZeros, ts in 1:eu.outage_durations[s]],
+                m[:dvMGDownstreamWaterOutflow][s, tz, ts] >= downstream.minimum_outflow_cubic_meter_per_second
+            )
+        end
+
+        # Pumps: electric input is proportional to the pumped water flow and limited by the (grid-connected) pump rating
+        for (i, pump) in enumerate(pumps)
+            @constraint(m, [s in S, tz in tZeros, ts in outage_time_steps],
+                m[:dvMGPumpPowerInput][pump, s, tz, ts] == water_pump_kw_per_cubic_meter_per_second(p, i) * m[:dvMGPumpedWaterFlow][pump, s, tz, ts]
+            )
+        end
+        @constraint(m, [pump in pumps, s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGPumpedWaterFlow][pump, s, tz, ts] <= wp.maximum_water_flow_cubic_meters_per_second_per_pump
+        )
+        @constraint(m, [pump in pumps, s in S, tz in tZeros, ts in outage_time_steps],
+            m[:dvMGPumpPowerInput][pump, s, tz, ts] <= m[:pump_power_rating][pump]
+        )
+
+        # Turbines and pumps cannot operate in the same time step; binMGTurbineOrPump is 1 for turbine operation and 0 for pump operation
+        if !isempty(pumps)
+            @constraint(m, [t in turbines, s in S, tz in tZeros, ts in outage_time_steps],
+                m[:dvMGWaterOutFlow][t, s, tz, ts] <= wp.maximum_water_flow_per_turbine_cubic_meters_per_second * m[:binMGTurbineOrPump][s, tz, ts]
+            )
+            @constraint(m, [pump in pumps, s in S, tz in tZeros, ts in outage_time_steps],
+                m[:dvMGPumpedWaterFlow][pump, s, tz, ts] <= wp.maximum_water_flow_cubic_meters_per_second_per_pump * (1 - m[:binMGTurbineOrPump][s, tz, ts])
             )
         end
     end
