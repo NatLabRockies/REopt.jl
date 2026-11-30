@@ -61,7 +61,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 	
 	# Each turbine must meet the minimum water flow requirement of an individual turbine, if it is on
 	@constraint(m, [t in p.techs.water_power_turbines, ts in p.time_steps], 
-			m[Symbol("dvWaterOutFlow"*_n)][t, ts] >=  m[Symbol("binTurbineActive"*_n)][t,ts]*p.s.water_power.minimum_water_flow_per_turbine_cubic_meters_per_second  
+			m[Symbol("dvWaterOutFlow"*_n)][t, ts] >=  m[Symbol("binTurbineActive"*_n)][t,ts]*p.s.water_power.minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second  
 				)
 	
 	# Each turbine must operate under the maximum water flow requirement of an individual turbine
@@ -164,7 +164,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 		
 		# Each pump must meet the minimum water flow requirement, if it is on
 		@constraint(m, [t in p.techs.water_power_pumps, ts in p.time_steps], 
-						m[Symbol("dvPumpedWaterFlow"*_n)][t, ts] >= m[Symbol("binPumpingWaterActive"*_n)][t,ts]*p.s.water_power.minimum_water_flow_cubic_meters_per_second_per_pump
+						m[Symbol("dvPumpedWaterFlow"*_n)][t, ts] >= m[Symbol("binPumpingWaterActive"*_n)][t,ts]*p.s.water_power.minimum_water_flow_per_pump_if_operating_cubic_meters_per_second
 							)
 	
 		# Each pump must operate under the maximum water flow rate

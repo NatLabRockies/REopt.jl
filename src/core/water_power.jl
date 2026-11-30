@@ -13,7 +13,7 @@
     water_power_mathematical_representation::String="average_efficiency", # This input defines which mathematical representation is used for the water power system. The options are: "average_efficiency" (which assumes a fixed conversion factor between the water flow and the electric power)
     turbine_average_efficiency_fraction::Real=0.9, # only applied when the water_power_mathematical_representation = "average_efficiency"   
     minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second::Real=0,
-    minimum_water_flow_per_turbine_cubic_meters_per_second::Real=0.0,
+    minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second::Real=0.0,
     maximum_water_flow_per_turbine_cubic_meters_per_second::Real=50.0,
     minimum_operating_time_steps_during_each_on_cycle_individual_turbine::Real=1.0, # the minimum time (in time steps) that an invidual turbine must run for (can avoid turning a turbine on for just 15 minute, for instance)
     minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output::Real=0.0,
@@ -32,7 +32,7 @@
     pump_om_cost_per_kw::Real=0,
     are_pumps_reversible::Bool=false,  # If set to true, then establishes a fixed ratio of maximum power to pumps and turbines
     pump_kw_to_turbine_kw_ratio_for_reversible_pumps::Real=1.0, # Define the maximum power ratio of the pumps to the turbines, if reversible pumps are being modeled
-    minimum_water_flow_cubic_meters_per_second_per_pump::Real=0,
+    minimum_water_flow_per_pump_if_operating_cubic_meters_per_second::Real=0,
     maximum_water_flow_cubic_meters_per_second_per_pump::Real=1000000,
     minimum_operating_time_steps_during_each_on_cycle_individual_pump::Real=1,
     pump_total_rebate_per_kw::Real=0,
@@ -62,7 +62,7 @@ Base.@kwdef struct WaterPowerDefaults <: AbstractWaterPowerDefaults
     water_power_mathematical_representation::String="average_efficiency"
     turbine_average_efficiency_fraction::Real=0.9
     minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second::Real=0
-    minimum_water_flow_per_turbine_cubic_meters_per_second::Real=0.0
+    minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second::Real=0.0
     maximum_water_flow_per_turbine_cubic_meters_per_second::Real=50.0
     minimum_operating_time_steps_during_each_on_cycle_individual_turbine::Real=1.0
     minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output::Real=0.0
@@ -81,7 +81,7 @@ Base.@kwdef struct WaterPowerDefaults <: AbstractWaterPowerDefaults
     pump_om_cost_per_kw::Real=0
     are_pumps_reversible::Bool=false
     pump_kw_to_turbine_kw_ratio_for_reversible_pumps::Real=1.0
-    minimum_water_flow_cubic_meters_per_second_per_pump::Real=0
+    minimum_water_flow_per_pump_if_operating_cubic_meters_per_second::Real=0
     maximum_water_flow_cubic_meters_per_second_per_pump::Real=1000000
     minimum_operating_time_steps_during_each_on_cycle_individual_pump::Real=1
     pump_total_rebate_per_kw::Real=0
@@ -116,7 +116,7 @@ mutable struct WaterPower <: AbstractWaterPower
     water_power_mathematical_representation
     turbine_average_efficiency_fraction
     minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second
-    minimum_water_flow_per_turbine_cubic_meters_per_second
+    minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second
     maximum_water_flow_per_turbine_cubic_meters_per_second
     minimum_operating_time_steps_during_each_on_cycle_individual_turbine
     minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output
@@ -134,7 +134,7 @@ mutable struct WaterPower <: AbstractWaterPower
     pump_om_cost_per_kw
     are_pumps_reversible
     pump_kw_to_turbine_kw_ratio_for_reversible_pumps
-    minimum_water_flow_cubic_meters_per_second_per_pump
+    minimum_water_flow_per_pump_if_operating_cubic_meters_per_second
     maximum_water_flow_cubic_meters_per_second_per_pump
     minimum_operating_time_steps_during_each_on_cycle_individual_pump
     pump_total_rebate_per_kw
@@ -201,7 +201,7 @@ mutable struct WaterPower <: AbstractWaterPower
             water_power.water_power_mathematical_representation,
             water_power.turbine_average_efficiency_fraction,
             water_power.minimum_water_flow_total_of_all_turbines_and_spillway_cubic_meters_per_second,
-            water_power.minimum_water_flow_per_turbine_cubic_meters_per_second,
+            water_power.minimum_water_flow_per_turbine_if_operating_cubic_meters_per_second,
             water_power.maximum_water_flow_per_turbine_cubic_meters_per_second,
             water_power.minimum_operating_time_steps_during_each_on_cycle_individual_turbine,
             water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output,
@@ -219,7 +219,7 @@ mutable struct WaterPower <: AbstractWaterPower
             water_power.pump_om_cost_per_kw,
             water_power.are_pumps_reversible,
             water_power.pump_kw_to_turbine_kw_ratio_for_reversible_pumps,
-            water_power.minimum_water_flow_cubic_meters_per_second_per_pump,
+            water_power.minimum_water_flow_per_pump_if_operating_cubic_meters_per_second,
             water_power.maximum_water_flow_cubic_meters_per_second_per_pump,
             water_power.minimum_operating_time_steps_during_each_on_cycle_individual_pump,
             water_power.pump_total_rebate_per_kw,
