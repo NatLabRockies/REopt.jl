@@ -237,6 +237,7 @@ end
 
 function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}}) where T <: AbstractScenario
     add_variables!(m, ps)
+    m[:ObjectivePenalties] = 0.0
     @warn "Outages are not currently modeled in multinode mode."
     @warn "Diesel generators are not currently modeled in multinode mode."
 	@warn "Emissions and renewable energy fractions are not currently modeling in multinode mode."
@@ -304,7 +305,7 @@ function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}})
 		end
 
 		if "upstream_reservoir" in p.s.water_storage
-			add_to_expression!(m[Symbol("Costs"*_n)], sum(m[Symbol("dvSpillwayWaterFlow"*_n)][ts] for ts in p.time_steps)) # minimize the water that is released in the spillway
+			m[:ObjectivePenalties] += 0.0001 * sum(m[Symbol("dvSpillwayWaterFlow"*_n)][ts] for ts in p.time_steps) # minimize the water that is released in the spillway
 		end
 
         add_elec_load_balance_constraints(m, p; _n=_n)
@@ -339,11 +340,11 @@ end
 
 function add_objective!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}}) where T <: AbstractScenario
 	if !(any(p.s.settings.add_soc_incentive for p in ps))
-		@objective(m, Min, sum(m[Symbol(string("Costs_", p.s.site.node))] for p in ps))
+		@objective(m, Min, sum(m[Symbol(string("Costs_", p.s.site.node))] for p in ps) + m[:ObjectivePenalties])
 	else # Keep SOC high
 		@objective(m, Min, sum(m[Symbol(string("Costs_", p.s.site.node))] for p in ps)
         - sum(sum(sum(m[Symbol(string("dvStoredEnergy_", p.s.site.node))][b, ts] 
-            for ts in p.time_steps) for b in p.s.storage.types.elec) for p in ps) / (8760. / ps[1].hours_per_time_step))
+            for ts in p.time_steps) for b in p.s.storage.types.elec) for p in ps) / (8760. / ps[1].hours_per_time_step) + m[:ObjectivePenalties])
 	end  # TODO need to handle different hours_per_time_step?
 	nothing
 end

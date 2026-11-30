@@ -567,10 +567,6 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 		add_to_expression!(Costs, m[:Lifecycle_Emissions_Cost_Health])
 	end
 
-	if !isempty(p.techs.water_power) && ("upstream_reservoir" in p.s.water_storage)
-		add_to_expression!(Costs, sum(m[:dvSpillwayWaterFlow][ts] for ts in p.time_steps)) # minimize the water that is released in the spillway
-	end
-
 	has_degr = false
 	for b in p.s.storage.types.elec
 		if p.s.storage.attr[b].model_degradation
@@ -592,6 +588,10 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	if !isempty(p.s.electric_utility.outage_durations)
 		m[:ObjectivePenalties] += sum(sum(0.0001 * m[:dvUnservedLoad][s, tz, ts] for ts in 1:p.s.electric_utility.outage_durations[s]) 
 			for s in p.s.electric_utility.scenarios, tz in p.s.electric_utility.outage_start_time_steps)
+	end
+	# 4. Incentive to minimize the water that is released in the spillway
+	if !isempty(p.techs.water_power) && ("upstream_reservoir" in p.s.water_storage)
+		m[:ObjectivePenalties] += 0.0001 * sum(m[:dvSpillwayWaterFlow][ts] for ts in p.time_steps)
 	end
 
 	if "ExistingBoiler" in p.techs.all && (p.s.existing_boiler.installed_cost_dollars > 0.0)
