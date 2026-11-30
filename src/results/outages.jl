@@ -29,6 +29,20 @@
 - `chp_curtailed_series_kw` Array of CHP curtailed in every outage modeled.
 - `chp_to_load_series_kw` Array of CHP power used to meet load in every outage modeled.
 - `chp_fuel_used_per_outage_mmbtu` Array of fuel used in every outage modeled, summed over all CHPs.
+- `water_turbine_microgrid_size_kw` Optimal microgrid water power turbine capacity, summed over all turbines.
+- `water_turbine_microgrid_upgrade_cost` The cost to include the water power turbines in the microgrid.
+- `water_turbine_to_storage_series_kw` Array of water power turbine power sent to the battery in every outage modeled.
+- `water_turbine_curtailed_series_kw` Array of water power turbine power curtailed in every outage modeled.
+- `water_turbine_to_load_series_kw` Array of water power turbine power used to meet load in every outage modeled.
+- `water_turbine_water_flow_series_cubic_meters_per_second` Array of water flow through all turbines combined in every outage modeled.
+- `water_turbine_water_used_per_outage_cubic_meters` Total water passed through the turbines in each outage.
+- `water_spillway_flow_series_cubic_meters_per_second` Array of spillway water flow in every outage modeled.
+- `upstream_reservoir_volume_series_cubic_meters` Array of upstream reservoir water volume at the end of each time step in every outage modeled.
+- `downstream_reservoir_volume_series_cubic_meters` Array of downstream reservoir water volume at the end of each time step in every outage modeled (only if a downstream reservoir is modeled).
+- `downstream_reservoir_outflow_series_cubic_meters_per_second` Array of water flow out of the downstream reservoir in every outage modeled (only if a downstream reservoir is modeled).
+- `water_pump_water_flow_series_cubic_meters_per_second` Array of pumped water flow, summed over all pumps, in every outage modeled (only if pumps are modeled).
+- `water_pump_power_input_series_kw` Array of electric power input into the pumps, summed over all pumps, in every outage modeled (only if pumps are modeled).
+- `water_pump_energy_per_outage_kwh` Total electric energy used by the pumps in each outage (only if pumps are modeled).
 - `microgrid_upgrade_capital_cost` Total capital cost of including technologies in the microgrid
 - `critical_loads_per_outage_series_kw` Critical load series in every outage modeled
 - `soc_series_fraction` ElectricStorage state of charge series in every outage modeled
@@ -94,7 +108,7 @@ function add_outage_results(m, p, d::Dict)
         end
     end
 
-	for (tech_type_name, tech_set) in [("pv", p.techs.pv), ("wind", "Wind" in p.techs.elec ? ["Wind"] : String[]), ("generator", p.techs.gen), ("chp", p.techs.chp)]
+	for (tech_type_name, tech_set) in [("pv", p.techs.pv), ("wind", "Wind" in p.techs.elec ? ["Wind"] : String[]), ("generator", p.techs.gen), ("chp", p.techs.chp), ("water_turbine", p.techs.water_power_turbines)]
 		if !isempty(tech_set)
 			r[tech_type_name * "_microgrid_size_kw"] = round(
 				sum(
@@ -178,6 +192,39 @@ function add_outage_results(m, p, d::Dict)
                 digits=4
             )
         end
+	end
+
+	if !isempty(p.techs.water_power)
+		outage_durations = p.s.electric_utility.outage_durations
+		seconds_per_time_step = 3600 / p.s.settings.time_steps_per_hour
+
+		if !isempty(p.techs.water_power_turbines)
+			turbine_water_flow = sum(value.(m[:dvMGWaterOutFlow][t, :, :, :]).data for t in p.techs.water_power_turbines)
+			r["water_turbine_water_flow_series_cubic_meters_per_second"] = round.(turbine_water_flow, digits=3)
+			r["water_turbine_water_used_per_outage_cubic_meters"] = round.(
+				[seconds_per_time_step * sum(turbine_water_flow[s, t, ts] for ts in 1:outage_durations[s]) for s in 1:S, t in 1:T],
+				digits=1
+			)
+		end
+
+		r["water_spillway_flow_series_cubic_meters_per_second"] = round.(value.(m[:dvMGSpillwayWaterFlow]).data, digits=3)
+		r["upstream_reservoir_volume_series_cubic_meters"] = round.(value.(m[:dvMGWaterVolume][:, :, 1:TS]).data, digits=3)
+
+		if "downstream_reservoir" in p.s.water_storage
+			r["downstream_reservoir_volume_series_cubic_meters"] = round.(value.(m[:dvMGDownstreamWaterVolume][:, :, 1:TS]).data, digits=3)
+			r["downstream_reservoir_outflow_series_cubic_meters_per_second"] = round.(value.(m[:dvMGDownstreamWaterOutflow]).data, digits=3)
+
+			if !isempty(p.techs.water_power_pumps)
+				pump_water_flow = sum(value.(m[:dvMGPumpedWaterFlow][pump, :, :, :]).data for pump in p.techs.water_power_pumps)
+				pump_power_input = sum(value.(m[:dvMGPumpPowerInput][pump, :, :, :]).data for pump in p.techs.water_power_pumps)
+				r["water_pump_water_flow_series_cubic_meters_per_second"] = round.(pump_water_flow, digits=3)
+				r["water_pump_power_input_series_kw"] = round.(pump_power_input, digits=3)
+				r["water_pump_energy_per_outage_kwh"] = round.(
+					[p.hours_per_time_step * sum(pump_power_input[s, t, ts] for ts in 1:outage_durations[s]) for s in 1:S, t in 1:T],
+					digits=2
+				)
+			end
+		end
 	end
 
 	d["Outages"] = r

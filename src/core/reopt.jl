@@ -337,6 +337,10 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
             add_thermal_load_constraints(m, p)  # split into heating and cooling constraints?
         end
 
+		if !isempty(p.techs.water_power)
+			add_water_power_storage_constraints(m,p)
+		end
+
         if !isempty(p.ghp_options)
             add_ghp_constraints(m, p)
         end
@@ -385,12 +389,11 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
     if !isempty(p.s.electric_tariff.coincpeak_periods)
         add_coincident_peak_charge_constraints(m, p)
     end
-
+	
     if !isempty(setdiff(p.techs.all, p.techs.segmented))
         m[:TotalTechCapCosts] += p.third_party_factor *
             sum( p.cap_cost_slope[t] * m[:dvPurchaseSize][t] for t in setdiff(p.techs.all, p.techs.segmented))
     end
-
     if !isempty(p.techs.segmented)
         @warn "Adding binary variable(s) to model cost curves"
         add_cost_curve_vars_and_constraints(m, p)
@@ -401,7 +404,6 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
             )
         end
     end
-	
 	@expression(m, TotalStorageCapCosts, p.third_party_factor * (
 		sum( p.s.storage.attr[b].net_present_cost_per_kw * m[:dvStoragePower][b] for b in p.s.storage.types.elec) + 
 		sum( p.s.storage.attr[b].net_present_cost_per_kwh * m[:dvStorageEnergy][b] for b in p.s.storage.types.all )
@@ -428,6 +430,18 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 			)
         end
 	end
+	
+	WaterStorageCapCosts = JuMP.AffExpr(0.0)
+	if !isempty(p.techs.water_power)
+		if "upstream_reservoir" in p.s.water_storage
+			add_to_expression!(WaterStorageCapCosts, p.third_party_factor * p.s.upstream_reservoir.cost_per_cubic_meter * m[:dvUpstreamReservoirCapacity] )
+		end
+
+		if "downstream_reservoir" in p.s.water_storage
+			add_to_expression!(WaterStorageCapCosts, p.third_party_factor * p.s.downstream_reservoir.cost_per_cubic_meter * m[:dvDownstreamReservoirCapacity] )
+		end
+	end
+	m[:WaterStorageCapCosts] = WaterStorageCapCosts
 
 	@expression(m, TotalPerUnitSizeOMCosts, p.third_party_factor * p.pwf_om *
 		sum( p.om_cost_per_kw[t] * m[:dvSize][t] for t in p.techs.all )
@@ -445,6 +459,9 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 			fix_MG_storage_variables(m,p)
 		end
 		add_cannot_have_MG_with_only_PVwind_constraints(m,p)
+		if !isempty(p.techs.water_power)
+			add_MG_water_power_constraints(m,p)
+		end
 		add_MG_size_constraints(m,p)
 		
 		m[:ExpectedMGFuelCost] = 0
@@ -505,7 +522,7 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	#################################  Objective Function   ########################################
 	@expression(m, Costs,
 		# Capital Costs
-		m[:TotalTechCapCosts] + TotalStorageCapCosts + m[:GHPCapCosts] +
+		m[:TotalTechCapCosts] + TotalStorageCapCosts + m[:GHPCapCosts] + WaterStorageCapCosts +
 
 		# Fixed O&M, tax deductible for owner
 		(TotalPerUnitSizeOMCosts + m[:GHPOMCosts] + m[:ElectricStorageOMCost]) * (1 - p.s.financial.owner_tax_rate_fraction) +
@@ -571,6 +588,10 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	if !isempty(p.s.electric_utility.outage_durations)
 		m[:ObjectivePenalties] += sum(sum(0.0001 * m[:dvUnservedLoad][s, tz, ts] for ts in 1:p.s.electric_utility.outage_durations[s]) 
 			for s in p.s.electric_utility.scenarios, tz in p.s.electric_utility.outage_start_time_steps)
+	end
+	# 4. Incentive to minimize the water that is released in the spillway
+	if !isempty(p.techs.water_power) && ("upstream_reservoir" in p.s.water_storage)
+		m[:ObjectivePenalties] += 0.0001 * sum(m[:dvSpillwayWaterFlow][ts] for ts in p.time_steps)
 	end
 
 	if "ExistingBoiler" in p.techs.all && (p.s.existing_boiler.installed_cost_dollars > 0.0)
@@ -689,6 +710,52 @@ function add_variables!(m::JuMP.AbstractModel, p::REoptInputs)
 		@variable(m, binNoGridPurchases[p.time_steps], Bin)
 	end
 
+	if !isempty(p.techs.water_power)
+		@variables m begin
+			dvWaterVolume[p.time_steps] >= 0			
+			dvWaterOutFlow[p.techs.water_power_turbines, p.time_steps] >= 0  
+			binTurbineActive[p.techs.water_power_turbines, p.time_steps], Bin
+			ReservoirHead[p.time_steps] >= 0
+			dvSpillwayWaterFlow[p.time_steps] >= 0
+			dvWaterVolumeChange[p.time_steps] >= -100000
+			TurbinePowerGenerationMaximum[p.techs.water_power_turbines, p.time_steps] >= 0
+			turbine_power_rating[p.techs.water_power_turbines] >= 0
+		end
+		if "downstream_reservoir" in p.s.water_storage
+			@variables m begin
+				dvPumpPowerInput[p.techs.water_power_pumps, p.time_steps] >= 0
+				dvPumpedWaterFlow[p.techs.water_power_pumps, p.time_steps] >= 0
+				dvDownstreamReservoirWaterVolume[p.time_steps] >= 0
+				dvDownstreamReservoirWaterOutflow[p.time_steps] >= 0
+				binPumpingWaterActive[p.techs.water_power_pumps, p.time_steps], Bin
+				binTurbineOrPump[p.time_steps], Bin
+				dvPumpEfficiency[p.techs.water_power, p.time_steps] >= 0
+				PumpPowerInputMaximum[p.techs.water_power_pumps, p.time_steps] >= 0
+				pump_power_rating[p.techs.water_power_pumps] >= 0
+				dvDownstreamReservoirCapacity >= 0  
+				dvDownstreamReservoirNetWaterFlow[p.time_steps] >= -100000 
+			end	
+		end
+
+		# Create an array of binary variable names for turbine or turbine and pumps
+		dvs = []
+		if !isempty(p.techs.water_power_pumps) && ("downstream_reservoir" in p.s.water_storage)
+			dvs = ["binTurbineActive","binPumpingWaterActive"]
+		else
+			dvs = ["binTurbineActive"]
+		end
+
+		if p.s.water_power.minimum_turbine_off_time_steps_during_each_off_cycle_individual_turbine > 1
+			@variable(m, indicator_turbine_turn_off[p.techs.water_power_turbines, p.time_steps], Bin)
+		end
+		if p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_peak_individual_turbine_output > 1
+			@variable(m, indicator_turn_down[p.techs.water_power_turbines, p.time_steps], Bin)
+		end
+		if (p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_individual_turbine > 1) || (p.s.water_power.minimum_operating_time_steps_during_each_on_cycle_individual_pump > 1)
+			@variable(m, indicator_min_operating_time[p.techs.water_power, p.time_steps, dv in dvs], Bin)
+		end
+	end
+
     if !isempty(union(p.techs.heating, p.techs.chp))
         @variable(m, dvHeatingProduction[union(p.techs.heating, p.techs.chp), p.heating_loads, p.time_steps] >= 0)
 		@variable(m, dvProductionToWaste[union(p.techs.heating, p.techs.chp), p.heating_loads, p.time_steps] >= 0)
@@ -761,6 +828,25 @@ function add_variables!(m::JuMP.AbstractModel, p::REoptInputs)
 			binMGGenIsOnInTS[S, tZeros, outage_time_steps], Bin
             binMGCHPIsOnInTS[S, tZeros, outage_time_steps], Bin
             dvMGCHPFuelBurnYIntercept[S, tZeros] >= 0
+		end
+
+		if !isempty(p.techs.water_power)
+			@variables m begin
+				dvMGWaterOutFlow[p.techs.water_power_turbines, S, tZeros, outage_time_steps] >= 0 # Water flow through each turbine during each outage time step [m^3/s]
+				dvMGSpillwayWaterFlow[S, tZeros, outage_time_steps] >= 0 # Spillway water flow during each outage time step [m^3/s]
+				dvMGWaterVolume[S, tZeros, 0:max_outage_duration] >= 0 # Upstream reservoir water volume during the outage [m^3]
+			end
+			if "downstream_reservoir" in p.s.water_storage
+				@variables m begin
+					dvMGDownstreamWaterVolume[S, tZeros, 0:max_outage_duration] >= 0 # Downstream reservoir water volume during the outage [m^3]
+					dvMGDownstreamWaterOutflow[S, tZeros, outage_time_steps] >= 0 # Water flow out of the downstream reservoir [m^3/s]
+					dvMGPumpedWaterFlow[p.techs.water_power_pumps, S, tZeros, outage_time_steps] >= 0 # Water flow through each pump during the outage [m^3/s]
+					dvMGPumpPowerInput[p.techs.water_power_pumps, S, tZeros, outage_time_steps] >= 0 # Electric power input into each pump during the outage [kW]
+				end
+				if !isempty(p.techs.water_power_pumps)
+					@variable(m, binMGTurbineOrPump[S, tZeros, outage_time_steps], Bin) # 1 if turbines (not pumps) can operate in the outage time step, 0 if pumps can operate
+				end
+			end
 		end
 	end
 
