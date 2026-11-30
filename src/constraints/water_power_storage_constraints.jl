@@ -89,7 +89,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 				)
 		
 	# Upstream Reservoir: Total water volume must be the same in the beginning and the end
-	@constraint(m, m[Symbol("dvWaterVolume"*_n)][1] == m[Symbol("dvWaterVolume"*_n)][maximum(p.time_steps)])
+	@constraint(m, m[Symbol("dvWaterVolume"*_n)][maximum(p.time_steps)] == p.s.upstream_reservoir.initial_reservoir_volume_fraction * m[Symbol("dvUpstreamReservoirCapacity"*_n)])
 		
 	# Limit power output from the water_power turbines:
 	@constraint(m, [ts in p.time_steps, t in p.techs.water_power_turbines], m[Symbol("dvRatedProduction"*_n)][t,ts] <= m[Symbol("TurbinePowerGenerationMaximum"*_n)][t,ts]) 
@@ -133,7 +133,7 @@ function add_water_power_storage_constraints(m,p; _n="")
 		)
 		
 		# Downstream Reservoir: Total water volume must be the same in the beginning and the end
-		@constraint(m, m[Symbol("dvDownstreamReservoirWaterVolume"*_n)][1] == m[Symbol("dvDownstreamReservoirWaterVolume"*_n)][maximum(p.time_steps)])
+		@constraint(m, m[Symbol("dvDownstreamReservoirWaterVolume"*_n)][maximum(p.time_steps)] == p.s.downstream_reservoir.initial_reservoir_volume_fraction * m[Symbol("dvDownstreamReservoirCapacity"*_n)])
 
 		# Downstream Reservoir: Minimum and maximum water volumes
 		@constraint(m, [ts in p.time_steps], m[Symbol("dvDownstreamReservoirWaterVolume"*_n)][ts] >= p.s.downstream_reservoir.minimum_volume_fraction * m[Symbol("dvDownstreamReservoirCapacity"*_n)])

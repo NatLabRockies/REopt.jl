@@ -1516,19 +1516,120 @@ else  # run HiGHS tests
             end
         end
         
-        @testset "Pumped storage hydropower"
-            
+        @testset "Pumped storage hydropower" begin
+            function sum_of_decreases_in_water_volumes(water_volume_time_series)
+                return sum(max.(-diff(water_volume_time_series), 0.0))
+            end    
+
             # Grid-connected behind-the-meter pumped storage hydropower
             m1 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
             m2 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
             d = JSON.parsefile("scenarios/pumped_storage_hydropower.json");
             results = run_reopt([m1,m2], d)
-
-            @test results["WaterPower"]["WaterPumps"]["pumps_power_rating_kw"] ≈ 243.329 rtol=1e-3
-            @test results["WaterPower"]["WaterTurbines"]["turbines_size_kw"] ≈ 281.651 rtol=1e-3
-            @test results["WaterPower"]["WaterTurbines"]["turbines_initial_capital_costs"] ≈ 1480.25 rtol=1e-3
-            @test results["WaterPower"]["Financial"]["npv"] ≈ 375099.9 rtol=1e-3
+           
+            # Confirm that the system isn't losing or gaining any water
+            initial_total_system_water = (d["UpstreamReservoirWaterStorage"]["initial_reservoir_volume_fraction"] * 
+                                          results["WaterPower"]["UpstreamReservoir"]["water_capacity_cubic_meters"]) +
+                                          (d["DownstreamReservoirWaterStorage"]["initial_reservoir_volume_fraction"] * 
+                                          results["WaterPower"]["DownstreamReservoir"]["water_capacity_cubic_meters"])
             
+            time_steps_per_hour = get(d["Settings"], "time_steps_per_hour", 1)
+            final_timestep = round(Int, 8760 * time_steps_per_hour)
+            final_timestep_total_system_water =  results["WaterPower"]["UpstreamReservoir"]["water_volume_cubic_meters_series"][final_timestep] +  results["WaterPower"]["DownstreamReservoir"]["water_volume_cubic_meters_series"][final_timestep]                             
+            @test initial_total_system_water ≈ final_timestep_total_system_water rtol=1e-3
+            
+            # Confirm that the total change in upstream reservoir water volume corresponds to the total energy generation from the turbines
+            net_turbine_head_meters = d["WaterPower"]["turbine_head_meters"] - d["WaterPower"]["turbine_head_loss_meters"]
+            energy_per_cubic_meter_of_water_kwh = 0.001 * REopt.WATER_DENSITY_KG_PER_CUBIC_METERS * REopt.GRAVITATIONAL_CONSTANT_METERS_PER_SQUARED_SECONDS *
+                                                  d["WaterPower"]["turbine_average_efficiency_fraction"] * net_turbine_head_meters / 3600
+            initial_upstream_water = d["UpstreamReservoirWaterStorage"]["initial_reservoir_volume_fraction"] * results["WaterPower"]["UpstreamReservoir"]["water_capacity_cubic_meters"]
+            total_energy_generation =  results["WaterPower"]["WaterTurbines"]["annual_energy_produced_kwh"]
+            total_change_in_water_volume = sum_of_decreases_in_water_volumes(vcat(initial_upstream_water, results["WaterPower"]["UpstreamReservoir"]["water_volume_cubic_meters_series"])) - sum(results["WaterPower"]["WaterTurbines"]["spillway_water_outflow_cubic_meters_per_second_series"]) * 3600 / time_steps_per_hour
+            @test total_energy_generation ≈ total_change_in_water_volume * energy_per_cubic_meter_of_water_kwh rtol=1e-3
+            
+            # Confirm that the pump costs are calculated properly
+            @test  results["WaterPower"]["WaterPumps"]["pumps_initial_capital_costs"]  ≈
+                results["WaterPower"]["WaterPumps"]["pumps_power_rating_kw"] * d["WaterPower"]["pump_cost_per_kw"] rtol=1e-3
+            
+            # Confirm that the turbine costs are calculated properly
+            @test results["WaterPower"]["WaterTurbines"]["turbines_initial_capital_costs"] ≈ 
+                results["WaterPower"]["WaterTurbines"]["turbines_size_kw"] * d["WaterPower"]["turbine_cost_per_kw"] rtol=1e-3
+            
+            # Confirm that the pump and turbine ratings are defined by the reversible pump ratio
+            @test results["WaterPower"]["WaterPumps"]["pumps_power_rating_kw"] ≈ d["WaterPower"]["pump_kw_to_turbine_kw_ratio_for_reversible_pumps"] * results["WaterPower"]["WaterTurbines"]["turbines_size_kw"] rtol=1e-3
+
+            finalize(backend(m1))
+            empty!(m1)
+            finalize(backend(m2))
+            empty!(m2)
+            GC.gc()
+
+            # Confirm that the pumped storage hydropower system can provide resilient power
+            m1 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+            m2 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+            
+            resilience_inputs = deepcopy(d)
+            resilience_inputs["Site"]["min_resil_time_steps"] = 6
+            resilience_inputs["ElectricUtility"] = Dict{String, Any}()
+            resilience_inputs["ElectricUtility"]["outage_probabilities"] = [1.0]
+            resilience_inputs["ElectricUtility"]["outage_start_time_steps"] = [45*24, 135*24]
+            resilience_inputs["ElectricUtility"]["outage_durations"] = [6]
+            
+            results = run_reopt([m1,m2], resilience_inputs)
+            @test sum(results["Outages"]["unserved_load_per_outage_kwh"]) ≈ 0 atol=1e-2
+
+            finalize(backend(m1))
+            empty!(m1)
+            finalize(backend(m2))
+            empty!(m2)
+            GC.gc()
+
+            # Multi-technology test with fixed tech sizing
+            m1 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+            m2 = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+            
+            multi_technology_inputs = deepcopy(d)
+            multi_technology_inputs["WaterPower"]["are_pumps_reversible"] = false # test a scenario where this is set to false
+            
+            # Add PV to the inputs dictionary d with fixed sizing (100 kW)
+            multi_technology_inputs["PV"] = Dict{String, Any}()
+            multi_technology_inputs["PV"]["installed_cost_per_kw"] = 1000
+            multi_technology_inputs["PV"]["min_kw"] = 100
+            multi_technology_inputs["PV"]["max_kw"] = 100
+
+            # Add battery to the inputs dictionary d with fixed sizing (500 kW, 2000 kWh)
+            multi_technology_inputs["ElectricStorage"] = Dict{String, Any}()
+            multi_technology_inputs["ElectricStorage"]["installed_cost_per_kw"] = 500
+            multi_technology_inputs["ElectricStorage"]["installed_cost_per_kwh"] = 300
+            multi_technology_inputs["ElectricStorage"]["min_kw"] = 500
+            multi_technology_inputs["ElectricStorage"]["max_kw"] = 500
+            multi_technology_inputs["ElectricStorage"]["min_kwh"] = 2000
+            multi_technology_inputs["ElectricStorage"]["max_kwh"] = 2000
+
+            results = run_reopt([m1,m2], multi_technology_inputs)
+
+            initial_upstream_water = multi_technology_inputs["UpstreamReservoirWaterStorage"]["initial_reservoir_volume_fraction"] * results["WaterPower"]["UpstreamReservoir"]["water_capacity_cubic_meters"]
+            total_energy_generation =  results["WaterPower"]["WaterTurbines"]["annual_energy_produced_kwh"]
+            total_change_in_water_volume = sum_of_decreases_in_water_volumes(vcat(initial_upstream_water, results["WaterPower"]["UpstreamReservoir"]["water_volume_cubic_meters_series"])) - sum(results["WaterPower"]["WaterTurbines"]["spillway_water_outflow_cubic_meters_per_second_series"]) * 3600 / time_steps_per_hour
+            @test total_energy_generation ≈ total_change_in_water_volume * energy_per_cubic_meter_of_water_kwh rtol=1e-3
+            
+            # Confirm that the pump costs are calculated properly
+            @test  results["WaterPower"]["WaterPumps"]["pumps_initial_capital_costs"]  ≈
+                results["WaterPower"]["WaterPumps"]["pumps_power_rating_kw"] * d["WaterPower"]["pump_cost_per_kw"] rtol=1e-3
+            
+            # Confirm that the turbine costs are calculated properly
+            @test results["WaterPower"]["WaterTurbines"]["turbines_initial_capital_costs"] ≈ 
+                results["WaterPower"]["WaterTurbines"]["turbines_size_kw"] * d["WaterPower"]["turbine_cost_per_kw"] rtol=1e-3
+            
+            # Confirm that all of the capital costs are calculated correctly
+            @test results["Financial"]["initial_capital_costs"] ≈
+                results["WaterPower"]["WaterTurbines"]["turbines_initial_capital_costs"] +
+                results["WaterPower"]["WaterPumps"]["pumps_initial_capital_costs"] +
+                results["WaterPower"]["UpstreamReservoir"]["initial_capital_costs"] +
+                results["WaterPower"]["DownstreamReservoir"]["initial_capital_costs"] +
+                results["PV"]["size_kw"] * multi_technology_inputs["PV"]["installed_cost_per_kw"] +
+                results["ElectricStorage"]["initial_capital_cost"] rtol=1e-3
+
             finalize(backend(m1))
             empty!(m1)
             finalize(backend(m2))

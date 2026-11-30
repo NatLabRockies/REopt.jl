@@ -4,7 +4,8 @@
         "latitude": 29.9511
     },
     "Settings": {
-        "solver_name": "HiGHS"
+        "solver_name": "HiGHS",
+        "time_steps_per_hour": 1
     },
     "WaterPower": {
         "water_power_mathematical_representation": "average_efficiency", 
@@ -31,10 +32,10 @@
         "pump_cost_per_kw": 6,
         "pump_om_cost_per_kw": 10,
         "pump_average_efficiency_fraction": 0.9,
-        "are_pumps_reversible": false,
+        "are_pumps_reversible": true,
         "pump_head_meters": 1000,
         "pump_head_loss_meters": 50,
-        "pump_kw_to_turbine_kw_ratio_for_reversible_pumps": 1.0,
+        "pump_kw_to_turbine_kw_ratio_for_reversible_pumps": 1.1,
         "minimum_operating_hours_during_each_on_cycle_individual_pump": 1,
         "minimum_water_flow_per_pump_if_operating_cubic_meters_per_second": 0, 
         "maximum_water_flow_cubic_meters_per_second_per_pump": 10000,
@@ -84,8 +85,8 @@
         "offtaker_discount_rate_fraction": 0.0624,
         "owner_discount_rate_fraction": 0.0624,
         "analysis_years": 25,
-        "offtaker_tax_rate_fraction": 0.26,
-        "owner_tax_rate_fraction": 0.26,
+        "offtaker_tax_rate_fraction": 0.0,
+        "owner_tax_rate_fraction": 0.0,
         "om_cost_escalation_rate_fraction": 0.025
     }
 }
