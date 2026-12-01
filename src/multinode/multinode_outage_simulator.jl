@@ -1,6 +1,6 @@
 # REopt®, Copyright (c) Alliance for Sustainable Energy, LLC. See also https://github.com/NREL/REopt.jl/blob/master/LICENSE.
 
-function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined)
+function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined; transformer_upgrade_results = "N/A")
     
     Outage_Results = Dict([])
     outage_simulator_time_start = now()
@@ -8,9 +8,6 @@ function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multi
     outage_survival_results_dictionary = Dict([])
     outage_start_timesteps_dictionary = Dict([])
     m_outagesimulator_dictionary = Dict([])
-
-    # TODO: Transfer any transformer upgrades from the main optimization model into the outage simulator
-    #transformer_max_kva= "N/A"
     
     single_model_outage_simulator = "empty"
     for i in 1:length(Multinode_Inputs.length_of_simulated_outages_time_steps)
@@ -23,6 +20,7 @@ function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multi
                                                                                                                                                                                                     line_upgrade_results, 
                                                                                                                                                                                                     REopt_inputs_combined;
                                                                                                                                                                                                     LineInfo_PMD = LineInfo_PMD,
+                                                                                                                                                                                                    transformer_upgrade_results = transformer_upgrade_results,
                                                                                                                                                                                                     NumberOfOutagesToTest = Multinode_Inputs.number_of_outages_to_simulate, 
                                                                                                                                                                                                     OutageLength_TimeSteps_Input = OutageLength)
         Outage_Results["$(OutageLength_TimeSteps_Input)_timesteps_outage"] = Dict(["PercentSurvived" => PercentOfOutagesSurvived, 
@@ -55,7 +53,7 @@ end
 
 
 function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined;
-                                   NumberOfOutagesToTest = 15, OutageLength_TimeSteps_Input = 1, LineInfo_PMD="")
+                                   NumberOfOutagesToTest = 15, OutageLength_TimeSteps_Input = 1, LineInfo_PMD="", transformer_upgrade_results="N/A")
     # This function runs the outage simulator for a particular outage length
     
     # Initialize variables prior to running the simulator:
@@ -114,7 +112,8 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
                 cached_pmd_info = generate_PMD_information(Multinode_Inputs, REopt_nodes_for_cache, REopt_inputs_combined, data_math_mn)
             end
             Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined; cached_pmd_info=cached_pmd_info)
-            AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn)
+            transformer_rating_overrides = Multinode_Inputs.model_transformer_upgrades ? TransformerRatingOverridesFromUpgradeResults(transformer_upgrade_results) : Dict{String, Any}() # The transformer ratings that were chosen by the main optimization
+            AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; rating_per_phase_kw_override = transformer_rating_overrides)
             if Multinode_Inputs.allow_line_flow_constraint_violations
                 # The line flow violations are not allowed in the outage simulator, so the flow of the lines is limited to the rating of the lines
                 AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, OutageLength_TimeSteps_Input)
@@ -125,9 +124,6 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
             AddConstraintsFromLineUpgrades(pm, OutageLength_TimeSteps_Input, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results)
         end
 
-        if Multinode_Inputs.model_transformer_upgrades
-            AddConstraintsFromTransformerUpgrades() # TODO: finish this function once transformer upgrades are implemented in the code
-        end
 
         if !(Multinode_Inputs.allow_dropped_load)
             @objective(pm.model, FEASIBILITY_SENSE, 0)
@@ -597,9 +593,17 @@ function AddConstraintsFromLineUpgrades(pm, OutageLength_TimeSteps_Input, LineIn
 end
 
 
-function AddConstraintsFromTransformerUpgrades()
-    # TODO: finish this function
-
+function TransformerRatingOverridesFromUpgradeResults(transformer_upgrade_results)
+    # Note: This function was generated with the assistance of AI.
+    # The rating (kW for each phase, which is the rating in kVA divided by the number of phases, as in the main model) of each transformer that is in the transformer upgrade results 
+    # (the results from the main optimization), with the lowercase names of the transformers as the keys. 
+    overrides = Dict{String, Any}()
+    if transformer_upgrade_results isa DataFrame
+        for r in 1:nrow(transformer_upgrade_results)
+            overrides[lowercase(string(transformer_upgrade_results.Transformer[r]))] = transformer_upgrade_results.MaximumRatedPowerKva[r] / transformer_upgrade_results.NumberOfPhases[r]
+        end
+    end
+    return overrides
 end
 
 

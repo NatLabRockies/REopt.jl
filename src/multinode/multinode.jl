@@ -52,8 +52,16 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             return "N/A", pm.model, "N/A", "N/A"
         end
 
+        if Multinode_Inputs.model_transformer_upgrades
+            transformer_upgrade_options_each_transformer = CreateDictionaryOfTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+            transformer_upgrade_results = Process_Transformer_Upgrades(pm.model, transformer_upgrade_options_each_transformer)
+        else
+            transformer_upgrade_options_each_transformer = "N/A"
+            transformer_upgrade_results = "N/A"
+        end
+
         if Multinode_Inputs.run_outage_simulator
-            Outage_Results, single_model_outage_simulator, outage_simulator_time_minutes, outage_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary = run_outage_simulator(DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined)
+            Outage_Results, single_model_outage_simulator, outage_simulator_time_minutes, outage_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary = run_outage_simulator(DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
             time_results["Step $(length(keys(time_results))+1): outage_simulator_time_minutes"] = outage_simulator_time_minutes
         else
             Outage_Results = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
@@ -123,6 +131,9 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
         if line_upgrade_results isa DataFrame
             DataFrames_of_Results["Results_Line_Upgrade_Summary"] = line_upgrade_results
         end
+        if transformer_upgrade_results isa DataFrame
+            DataFrames_of_Results["Results_Transformer_Upgrade_Summary"] = transformer_upgrade_results
+        end
 
         # Summarize the line flow violations
         if Multinode_Inputs.allow_line_flow_constraint_violations
@@ -163,6 +174,8 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("pm", pm), # This can be a very large variable and it can be slow to load
                                 ("line_upgrade_options", line_upgrade_options_each_line),
                                 ("line_upgrade_results", line_upgrade_results),
+                                ("transformer_upgrade_options", transformer_upgrade_options_each_transformer),
+                                ("transformer_upgrade_results", transformer_upgrade_results),
                                 ("single_outage_simulator_model", single_model_outage_simulator),
                                 ("data_math_mn", data_math_mn),
                                 ("model_diagnostics_bus_voltage_violations", model_diagnostics_bus_voltage_violations),
@@ -171,8 +184,6 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("load_phase_dictionary", load_phase_dictionary),
                                 ("gen_ind_e_to_REopt_node", gen_ind_e_to_REopt_node),
                                 ("REopt_gen_ind_e", REopt_gen_ind_e),
-                                #("transformer_upgrade_options", transformer_upgrade_options_output),
-                                #("transformer_upgrade_results", transformer_upgrade_results_output)
                                 #("FromREopt_Dictionary_Node_Data_Series", Dictionary_Node_Data_Series) 
                                 ])
         
@@ -438,10 +449,95 @@ function model_line_upgrades(pm, Multinode_Inputs, LineInfo, data_eng)
 end
 
 
-function model_transformer_upgrades(pm, Multinode_Inputs)
-    # TODO: add this capability
+function TransformerLineName(transformer)
+    # The name of the line that represents the transformer in the simple powerflow model
+    return "xfmr_line_"*string(transformer["bus"][1])*"_"*string(transformer["bus"][2])
+end
 
-    return pm
+
+function create_list_of_upgradable_transformers(Multinode_Inputs)
+    # Create a list of the transformers that are upgradable (a transformer is upgradable if it is listed in the transformers of any of the upgrade options). 
+    # The names are lowercase because the names of the transformers in PMD are lowercase
+    transformers_for_upgrades = []
+    for i in keys(Multinode_Inputs.transformer_upgrade_options)
+        append!(transformers_for_upgrades, lowercase.(string.(Multinode_Inputs.transformer_upgrade_options[i]["transformers"])))
+    end
+    transformers_for_upgrades = unique(transformers_for_upgrades)
+
+    return transformers_for_upgrades
+end
+
+
+function ExistingTransformerKva(transformer, data_eng)
+    # The nominal power rating (sm_nom, in kVA) of the first winding of a transformer in the dss file (the existing transformer). Returns Inf if the transformer does not have a rating.
+    PowerModelsDistribution._apply_xfmrcode!(transformer, data_eng) # The rating can come from the transformer's xfmrcode
+    has_rating = haskey(transformer, "sm_nom") && !ismissing(transformer["sm_nom"]) && !isempty(transformer["sm_nom"])
+    return has_rating ? Float64(first(transformer["sm_nom"])) : Inf
+end
+
+
+function CreateDictionaryOfTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    # Generate a dictionary for the options, organized so that the keys are the transformers and the values are options for each transformer. The first option for each transformer is the existing 
+    # transformer in the dss file (at no cost), and the other options are the upgrade options that list the transformer.
+    
+    transformers_for_upgrades = create_list_of_upgradable_transformers(Multinode_Inputs)
+    transformers_in_data_eng = Dict(lowercase(string(name)) => transformer for (name, transformer) in get(data_eng, "transformer", Dict()))
+
+    transformer_upgrade_options_each_transformer = Dict([])
+
+    for transformer_name in transformers_for_upgrades
+        transformer = transformers_in_data_eng[transformer_name] # RunDataChecks checks that the transformers are in the network
+        number_of_phases = length(filter(x -> x != 4, transformer["connections"][1]))
+        transformer_upgrade_options_each_transformer[transformer_name] = Dict([("max_power_kva", [ExistingTransformerKva(transformer, data_eng)]),
+                                                                               ("cost_per_transformer", [0.0]),
+                                                                               ("option_name", ["existing transformer"]),
+                                                                               ("number_of_phases", number_of_phases)])
+        for i in sort(collect(keys(Multinode_Inputs.transformer_upgrade_options)), by = string)
+            if transformer_name in lowercase.(string.(Multinode_Inputs.transformer_upgrade_options[i]["transformers"]))
+                push!(transformer_upgrade_options_each_transformer[transformer_name]["max_power_kva"], Multinode_Inputs.transformer_upgrade_options[i]["max_power_kva"])
+                push!(transformer_upgrade_options_each_transformer[transformer_name]["cost_per_transformer"], Multinode_Inputs.transformer_upgrade_options[i]["cost_per_transformer"])
+                push!(transformer_upgrade_options_each_transformer[transformer_name]["option_name"], string(i))
+            end
+        end
+    end
+
+    return transformer_upgrade_options_each_transformer
+end
+
+
+function model_transformer_upgrades(pm, Multinode_Inputs, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    # Function for modeling transformer upgrades. Each upgradable transformer is either the existing transformer or one of the upgrade options. The real power limit of each phase of the transformer is
+    # the rating (max_power_kva) divided by the number of phases of the transformer (with a power factor of 1, as in the transformer limits that are applied without upgrades). 
+    # The expression for the limit of each phase is saved in pm.model[:TransformerUpgradeRatingKwPerPhase] (with the lowercase names of the transformers as the keys), and the limits are applied in 
+    # AddTransformerPowerLimitsToPMDTimesteps (for the PMD time steps) and AddSimplePowerFlowConstraintsToNonPMDTimesteps (for the simple powerflow time steps).
+
+    transformers_for_upgrades = create_list_of_upgradable_transformers(Multinode_Inputs)
+
+    print("\n The transformers for upgrades are: $(transformers_for_upgrades) ")
+
+    # Define variables for the transformer cost and transformer max power
+    @variable(pm.model, transformer_cost[transformers_for_upgrades] >= 0 )
+    @variable(pm.model, transformer_max_power_kva[transformers_for_upgrades] >= 0)
+
+    transformer_upgrade_options_each_transformer = CreateDictionaryOfTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+    pm.model[:TransformerUpgradeRatingKwPerPhase] = Dict{String, Any}()
+
+    for transformer in transformers_for_upgrades
+
+        number_of_entries = length(transformer_upgrade_options_each_transformer[transformer]["max_power_kva"])
+        dv = "BinTransformer"*transformer
+        pm.model[Symbol(dv)] = @variable(pm.model, [1:number_of_entries], base_name=dv, Bin)
+
+        @constraint(pm.model, pm.model[:transformer_max_power_kva][transformer] == sum(pm.model[Symbol(dv)][i]*transformer_upgrade_options_each_transformer[transformer]["max_power_kva"][i] for i in 1:number_of_entries))
+        @constraint(pm.model, pm.model[:transformer_cost][transformer] == sum(pm.model[Symbol(dv)][i]*transformer_upgrade_options_each_transformer[transformer]["cost_per_transformer"][i] for i in 1:number_of_entries))
+        @constraint(pm.model, sum(pm.model[Symbol(dv)][i] for i in 1:number_of_entries) == 1)
+
+        pm.model[:TransformerUpgradeRatingKwPerPhase][transformer] = pm.model[:transformer_max_power_kva][transformer] / transformer_upgrade_options_each_transformer[transformer]["number_of_phases"]
+    end
+
+    return pm, transformer_upgrade_options_each_transformer
 end
 
 
@@ -703,6 +799,25 @@ function ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs;
 end
 
 
+function ApplyTransformerUpgradeSettingsToDataEng!(data_eng, Multinode_Inputs)
+    # Note: This function was generated with the assistance of AI.
+    # If transformer upgrades are modeled, the apparent power limit that PMD applies to each conductor of an upgradable transformer (sm_ub) is set to the largest rating of the existing transformer and 
+    # the upgrade options, so that PMD's limit (which is based on the existing transformer) does not prevent the use of an upgrade. The rating that is chosen for the transformer is applied 
+    # with the upgrade constraints (see AddTransformerPowerLimitsToPMDTimesteps).
+    if !Multinode_Inputs.model_transformer_upgrades
+        return
+    end
+
+    transformer_upgrade_options_each_transformer = CreateDictionaryOfTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+    for (transformer_name, transformer) in get(data_eng, "transformer", Dict())
+        lowercase_name = lowercase(string(transformer_name))
+        if haskey(transformer_upgrade_options_each_transformer, lowercase_name)
+            transformer["sm_ub"] = maximum(transformer_upgrade_options_each_transformer[lowercase_name]["max_power_kva"])
+        end
+    end
+end
+
+
 function RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
     # Note: This function was generated with the assistance of AI.
   
@@ -737,6 +852,7 @@ function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_
     RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
     ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = outage_simulator)
     ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = outage_simulator)
+    ApplyTransformerUpgradeSettingsToDataEng!(data_eng, Multinode_Inputs)
 
     data_eng_keys = keys(data_eng)
     print("\n The data_eng keys are $(data_eng_keys)")
@@ -1308,6 +1424,54 @@ function create_dictionary_of_phases_for_each_bus(data_eng)
 end
 
 
+function CheckTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    # Checks the transformer upgrade options before the optimization is run. Each option needs the keys "transformers", "max_power_kva", "number_of_phases", and "cost_per_transformer". Each transformer that is listed 
+    # must be a transformer in the dss file (the names are not case sensitive), must have a rating (kVA) in the dss file, and must have the number of phases that is defined for the option.
+    if isempty(Multinode_Inputs.transformer_upgrade_options)
+        @warn "model_transformer_upgrades is true, but the transformer_upgrade_options are empty, so there are no transformers that can be upgraded."
+        return
+    end
+
+    transformers_in_data_eng = Dict(lowercase(string(name)) => transformer for (name, transformer) in get(data_eng, "transformer", Dict()))
+
+    for (option_name, option) in Multinode_Inputs.transformer_upgrade_options
+        for key in ["transformers", "max_power_kva", "number_of_phases", "cost_per_transformer"]
+            if !haskey(option, key)
+                throw(@error("The transformer upgrade option \"$(option_name)\" does not have the key \"$(key)\". Each transformer upgrade option needs the keys \"transformers\", \"max_power_kva\", \"number_of_phases\", and \"cost_per_transformer\"."))
+            end
+        end
+        if !(option["max_power_kva"] isa Real) || option["max_power_kva"] <= 0
+            throw(@error("The max_power_kva of the transformer upgrade option \"$(option_name)\" must be a number greater than zero."))
+        end
+        if !(option["cost_per_transformer"] isa Real) || option["cost_per_transformer"] < 0
+            throw(@error("The cost_per_transformer of the transformer upgrade option \"$(option_name)\" must be a number that is not negative."))
+        end
+        if !(option["number_of_phases"] in [1, 2, 3])
+            throw(@error("The number_of_phases of the transformer upgrade option \"$(option_name)\" must be 1, 2, or 3."))
+        end
+        if isempty(option["transformers"])
+            throw(@error("The transformer upgrade option \"$(option_name)\" does not list any transformers."))
+        end
+
+        for transformer_name in option["transformers"]
+            lowercase_name = lowercase(string(transformer_name))
+            if !haskey(transformers_in_data_eng, lowercase_name)
+                throw(@error("The transformer \"$(transformer_name)\" in the transformer upgrade option \"$(option_name)\" is not a transformer in the PMD network. The transformers in the network are: $(sort(collect(keys(transformers_in_data_eng))))"))
+            end
+            transformer = transformers_in_data_eng[lowercase_name]
+            if !isfinite(ExistingTransformerKva(transformer, data_eng))
+                throw(@error("The transformer \"$(transformer_name)\" does not have a rating (kva) in the dss file, so it can't be upgraded. Please define the kva of the transformer in the dss file."))
+            end
+            number_of_phases_of_transformer = length(filter(x -> x != 4, transformer["connections"][1]))
+            if number_of_phases_of_transformer != option["number_of_phases"]
+                throw(@error("The transformer upgrade option \"$(option_name)\" has number_of_phases = $(option["number_of_phases"]), but the transformer \"$(transformer_name)\" has $(number_of_phases_of_transformer) phase(s) in the dss file."))
+            end
+        end
+    end
+end
+
+
 function BusNameMismatchMessage(node, bus_names)
     # This function was generated with the assistance of AI.
     # Generates an error message for a REopt node that is not a bus in the PMD network. Bus names are case sensitive, and are converted to lowercase when a .dss file is parsed
@@ -1355,33 +1519,37 @@ function TransformerRatingPerPhaseKw(transformer)
 end
 
 
-function CreateTransformerPowerLimitsForEachPhase(data_eng)
+function CreateTransformerPowerLimitsForEachPhase(data_eng; rating_per_phase_kw_override=Dict{String, Any}())
     # Note: this function was generated by AI
-    # Creates a dictionary of the power limit (in kW) of each phase for each transformer line (the lines that represent transformers in the simple powerflow model). 
-    # The limit is based on the nominal power rating (sm_nom, in kVA) of the first winding of each transformer, divided evenly across the phases of the transformer. 
-    # If multiple transformers are represented by the same line (such as single phase transformers), their limits are added for each phase. 
-    # A transformer without a rating has no limit (Inf), which makes the limit infinite for the phases of that transformer.
-    # Note that the real power limit is set equal to the apparent power rating (kVA), which assumes a power factor of one.
-    limits = Dict{String, Dict{Int, Float64}}()
+    limits = Dict{String, Dict{Int, Any}}()
     for (transformer_name, transformer) in get(data_eng, "transformer", Dict())
-        transformer_line = "xfmr_line_"*string(transformer["bus"][1])*"_"*string(transformer["bus"][2])
+        transformer_line = TransformerLineName(transformer)
         rating_per_phase_kw, phases = TransformerRatingPerPhaseKw(transformer)
-        limits_for_line = get!(limits, transformer_line, Dict{Int, Float64}())
+        rating_per_phase_kw = get(rating_per_phase_kw_override, lowercase(string(transformer_name)), rating_per_phase_kw)
+        limits_for_line = get!(limits, transformer_line, Dict{Int, Any}())
         for phase in phases
-            limits_for_line[phase] = get(limits_for_line, phase, 0.0) + rating_per_phase_kw
+            previous_limit = get(limits_for_line, phase, 0.0)
+            if (previous_limit isa Real && isinf(previous_limit)) || (rating_per_phase_kw isa Real && isinf(rating_per_phase_kw))
+                limits_for_line[phase] = Inf
+            else
+                limits_for_line[phase] = previous_limit + rating_per_phase_kw
+            end
         end
     end
     return limits
 end
 
 
-function AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Multinode_Inputs=nothing, allow_violations=false)
+function AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Multinode_Inputs=nothing, allow_violations=false, rating_per_phase_kw_override=Dict{String, Any}())
+    # The rating_per_phase_kw_override is a dictionary of ratings (kW for each phase, as a number or a JuMP expression) for transformers (with the lowercase names of the transformers as the keys) that are used
+    # instead of the rating in data_eng (this is used for the transformer upgrades).
     # Note: this function was generated with the assistance of AI
-    rating_per_phase_kw = Dict{String, Float64}()
+    rating_per_phase_kw = Dict{String, Any}()
     transformer_name_of_pmd_transformer = Dict{String, String}() # The name of the transformer in data_eng for each transformer name in the PMD model
     for (transformer_name, transformer) in get(data_eng, "transformer", Dict())
         rating, _ = TransformerRatingPerPhaseKw(transformer)
-        if rating < Inf
+        rating = get(rating_per_phase_kw_override, lowercase(string(transformer_name)), rating)
+        if !(rating isa Real && isinf(rating))
             rating_per_phase_kw[string(transformer_name)] = rating
             transformer_name_of_pmd_transformer[string(transformer_name)] = string(transformer_name)
             for winding in eachindex(transformer["bus"])
@@ -1509,8 +1677,13 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     phases_for_each_line = phases_for_each_line_and_transformer_line
 
     # The power limit for each phase of the lines that represent transformers, based on the transformer ratings. Phases of transformers without a rating are not limited (the 100000000 kW is a large number that represents no limit)
-    transformer_power_limits = CreateTransformerPowerLimitsForEachPhase(data_eng)
-    transformer_limit_kw(line, phase) = min(get(get(transformer_power_limits, line, Dict{Int,Float64}()), phase, Inf), 100000000.0)
+    # If transformer upgrades are modeled, the limits of the upgradable transformers are JuMP expressions of the rating that is chosen for the transformer (see model_transformer_upgrades)
+    transformer_upgrade_ratings = haskey(m, :TransformerUpgradeRatingKwPerPhase) ? m[:TransformerUpgradeRatingKwPerPhase] : Dict{String, Any}()
+    transformer_power_limits = CreateTransformerPowerLimitsForEachPhase(data_eng; rating_per_phase_kw_override = transformer_upgrade_ratings)
+    function transformer_limit_kw(line, phase)
+        limit = get(get(transformer_power_limits, line, Dict{Int,Any}()), phase, Inf)
+        return limit isa Real ? min(limit, 100000000.0) : limit
+    end
 
     transformer_line_ratings = Dict{String, Float64}()
     if Multinode_Inputs.allow_transformer_power_violation
@@ -1907,12 +2080,18 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
         @expression(m, LineFlowViolationCost, JuMP.AffExpr(0.0)) # The cost of the line flow violations, which is added to by the functions that add the violation variables
         AddLineFlowViolationsToPMDTimesteps(pm, Multinode_Inputs, LineInfo)
     end
+    # If transformer upgrades are modeled, the variables for the upgrades are created first so that the limits of the transformers (below) can use the rating that is chosen for each upgradable transformer
+    transformer_rating_overrides = Dict{String, Any}()
+    if allow_upgrades == true && Multinode_Inputs.model_transformer_upgrades == true
+        pm, transformer_upgrade_options_each_transformer = model_transformer_upgrades(pm, Multinode_Inputs, data_eng)
+        transformer_rating_overrides = m[:TransformerUpgradeRatingKwPerPhase]
+    end
     if Multinode_Inputs.allow_transformer_power_violation && !OutageSimulator
         @expression(m, TransformerPowerViolationCost, JuMP.AffExpr(0.0)) # The cost of the transformer power violations, which is added to by the functions that add the violation variables
         m[:TransformerPowerRatedKw] = Dict{String, Float64}() # The rating (kW for each phase) of each transformer with violation variables (for the results)
         AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Multinode_Inputs = Multinode_Inputs, allow_violations = true)
     else
-        AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn)
+        AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; rating_per_phase_kw_override = transformer_rating_overrides)
     end
     
     line_upgrade_options_each_line = "N/A"
@@ -1922,10 +2101,6 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
     if allow_upgrades == true
         if Multinode_Inputs.model_line_upgrades == true
             pm, line_upgrade_options_each_line = model_line_upgrades(pm, Multinode_Inputs, LineInfo, data_eng)          
-        end
-
-        if Multinode_Inputs.model_transformer_upgrades == true
-            #pm = model_transformer_upgrades(pm, Multinode_Inputs) # TODO: add transformer upgrades
         end
     end
         
@@ -1962,6 +2137,16 @@ function add_objective(pm, Multinode_Inputs, REoptInputs_Combined)
         @constraint(pm.model, pm.model[:total_line_upgrade_cost] == sum(pm.model[:line_cost][line] for line in lines_for_upgrades))
 
         add_to_expression!(Costs, pm.model[:total_line_upgrade_cost])
+    end
+
+    if Multinode_Inputs.model_transformer_upgrades && haskey(pm.model, :transformer_cost)
+        @info "Including the transformer upgrade costs in the Costs expression"
+        transformers_for_upgrades = create_list_of_upgradable_transformers(Multinode_Inputs)
+
+        @variable(pm.model, total_transformer_upgrade_cost >= 0)
+        @constraint(pm.model, pm.model[:total_transformer_upgrade_cost] == sum(pm.model[:transformer_cost][transformer] for transformer in transformers_for_upgrades))
+
+        add_to_expression!(Costs, pm.model[:total_transformer_upgrade_cost])
     end
     
     if Multinode_Inputs.allow_bus_voltage_violations
@@ -2744,6 +2929,11 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     # Check that each REopt node is a bus in the network (with the same capitalization)
     CheckThatREoptNodesAreBusses(Multinode_Inputs, data_eng)
+
+    # Check the transformer upgrade options
+    if Multinode_Inputs.model_transformer_upgrades
+        CheckTransformerUpgradeOptions(Multinode_Inputs, data_eng)
+    end
 
     # The substation line is used to link the facility meter node to the network, so it must be a line in the network (the names of the lines are lowercase)
     if !(lowercase(Multinode_Inputs.substation_line) in lowercase.(string.(keys(data_eng["line"]))))

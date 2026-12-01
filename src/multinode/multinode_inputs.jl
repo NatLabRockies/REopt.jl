@@ -32,7 +32,7 @@
     model_line_upgrades::Bool=false,
     line_upgrade_options::Dict=Dict(), # Each option is a dictionary with the keys "locations" (the names of the lines that can be upgraded), "max_amps" (the current rating of each conductor), and "cost_per_meter".
     model_transformer_upgrades::Bool=false,
-    transformer_upgrade_options::Dict=Dict(),
+    transformer_upgrade_options::Dict=Dict(), # Each option is a dictionary with the keys "transformers" (the names of the transformers in the dss file that can be upgraded), "max_power_kva" (the rating of the transformer), "number_of_phases" (1, 2, or 3; this must equal the number of phases of every transformer listed), and "cost_per_transformer". The transformer in the dss file is the existing transformer (at no cost) for each transformer that is listed in an option.
     switch_open_timesteps::Dict=Dict(),
     
     single_outage_start_time_step::Real=0,

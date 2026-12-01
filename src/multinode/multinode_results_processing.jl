@@ -222,6 +222,35 @@ function Process_Line_Upgrades(m, line_upgrade_options_each_line, Multinode_Inpu
 end
  
 
+function Process_Transformer_Upgrades(m, transformer_upgrade_options_each_transformer)
+    # Note: This function was generated with the assistance of AI.
+    transformer_keys = sort(collect(keys(transformer_upgrade_options_each_transformer)))
+
+    transformer_upgrade_results = DataFrame(Transformer = String[],
+                                            Upgraded = String[],
+                                            Option = String[],
+                                            NumberOfPhases = Int[],
+                                            MaximumRatedPowerKva = Float64[],
+                                            UpgradeCost = Float64[])
+
+    for transformer in transformer_keys
+        options = transformer_upgrade_options_each_transformer[transformer]
+        number_of_entries = length(options["max_power_kva"])
+        dv = "BinTransformer"*transformer
+        chosen_option = argmax([value(m[Symbol(dv)][i]) for i in 1:number_of_entries]) # The binary values can be slightly off of 0 and 1 due to solver tolerances
+
+        push!(transformer_upgrade_results, (transformer,
+                                            chosen_option != 1 ? "Yes" : "No",
+                                            options["option_name"][chosen_option],
+                                            options["number_of_phases"],
+                                            options["max_power_kva"][chosen_option],
+                                            round(options["cost_per_transformer"][chosen_option], digits = 0)))
+    end
+
+    return transformer_upgrade_results
+end
+
+
 function Results_Compilation(model, results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", outage_simulator_time = "", data_eng = "")
       
     @info "Compiling the results"
@@ -272,12 +301,19 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
         line_upgrade_costs = 0
     end
 
+    if Multinode_Inputs.model_transformer_upgrades && haskey(model, :total_transformer_upgrade_cost)
+        transformer_upgrade_costs = value.(model[:total_transformer_upgrade_cost])
+    else
+        transformer_upgrade_costs = 0
+    end
+
     system_results["total_lifecycle_cost"] = value.(model[Symbol("Costs")])
-    system_results["total_lifecycle_capital_cost"] = total_lifecycle_capital_cost + line_upgrade_costs
-    system_results["total_initial_capital_costs"] = total_initial_capital_costs + line_upgrade_costs
-    system_results["total_initial_capital_costs_after_incentives"] =  total_initial_capital_costs_after_incentives + line_upgrade_costs # no incentives are modeled for line upgrades
+    system_results["total_lifecycle_capital_cost"] = total_lifecycle_capital_cost + line_upgrade_costs + transformer_upgrade_costs
+    system_results["total_initial_capital_costs"] = total_initial_capital_costs + line_upgrade_costs + transformer_upgrade_costs
+    system_results["total_initial_capital_costs_after_incentives"] =  total_initial_capital_costs_after_incentives + line_upgrade_costs + transformer_upgrade_costs # no incentives are modeled for line or transformer upgrades
     system_results["total_lifecycle_storage_capital_cost"] = total_lifecycle_storage_capital_costs
     system_results["total_line_upgrade_cost"] = line_upgrade_costs
+    system_results["total_transformer_upgrade_cost"] = transformer_upgrade_costs
     system_results["total_PV_size_kw"] = total_PV_size_kw
     system_results["total_PV_energy_produced_minus_curtailment_first_year"] = total_PV_energy_produced_minus_curtailment_first_year
     system_results["total_electric_storage_size_kw"] = total_electric_storage_size_kw
@@ -410,6 +446,8 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
             push!(Data, round(system_results["total_lifecycle_storage_capital_cost"],digits=0))
             push!(DataLabels,"  Total line upgrade costs")
             push!(Data, round(system_results["total_line_upgrade_cost"],digits=0))
+            push!(DataLabels,"  Total transformer upgrade costs")
+            push!(Data, round(system_results["total_transformer_upgrade_cost"],digits=0))
             
             push!(DataLabels,"  Total PV size kw")
             push!(Data, round(system_results["total_PV_size_kw"],digits=0))
