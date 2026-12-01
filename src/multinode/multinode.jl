@@ -342,11 +342,11 @@ end
 
 
 function create_list_of_upgradable_lines(Multinode_Inputs)
-    # Create a list lines that are upgradable (a line is upgradable if it is listed in the locations of any of the upgrade options)
-
+    # Create a list lines that are upgradable (a line is upgradable if it is listed in the locations of any of the upgrade options). 
+    # The names are lowercase because the names of the lines in PMD are lowercase
     lines_for_upgrades = []
     for i in keys(Multinode_Inputs.line_upgrade_options)
-        append!(lines_for_upgrades, Multinode_Inputs.line_upgrade_options[i]["locations"]) 
+        append!(lines_for_upgrades, lowercase.(string.(Multinode_Inputs.line_upgrade_options[i]["locations"]))) 
     end
     lines_for_upgrades = unique(lines_for_upgrades)
 
@@ -354,35 +354,93 @@ function create_list_of_upgradable_lines(Multinode_Inputs)
 end
 
 
-function CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs)
-    # Generate a dictionary for the options, organized so that the keys are the lines and the values are options for each line
+function ExistingLineAmps(line_data, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    PowerModelsDistribution._apply_linecode!(line_data, data_eng)
+    if !haskey(line_data, "cm_ub") || ismissing(line_data["cm_ub"]) || isempty(line_data["cm_ub"])
+        return Inf
+    end
+    return Float64(minimum(line_data["cm_ub"]))
+end
+
+
+function CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs, existing_line_amps)
+    # Note: This function was generated with the assistance of AI.
     
     lines_for_upgrades = create_list_of_upgradable_lines(Multinode_Inputs)
     
     line_upgrade_options_each_line = Dict([])
 
     for line in lines_for_upgrades
-        for i in keys(Multinode_Inputs.line_upgrade_options), j in Multinode_Inputs.line_upgrade_options[i]["locations"]
-            if line == j
-
-                if line ∉ keys(line_upgrade_options_each_line) # create a new entry for that line if it is not in the line_upgrade_options_each_line dictionary
-
-                    line_upgrade_options_each_line[line] = Dict([("max_amperage", [Multinode_Inputs.line_upgrade_options[i]["max_amps"]]),
-                                                                    ("cost_per_length", [Multinode_Inputs.line_upgrade_options[i]["cost_per_meter"]])
-                                                                    #("rvalues", [Multinode_Inputs.line_upgrade_options[i]["rvalues"]]),
-                                                                    #("xvalues", [Multinode_Inputs.line_upgrade_options[i]["xvalues"]])
-                                                                            ])            
-                else
-                    push!(line_upgrade_options_each_line[line]["max_amperage"], Multinode_Inputs.line_upgrade_options[i]["max_amps"])
-                    push!(line_upgrade_options_each_line[line]["cost_per_length"], Multinode_Inputs.line_upgrade_options[i]["cost_per_meter"])
-                    #push!(line_upgrade_options_each_line[line_name]["rvalues"], Multinode_Inputs.line_upgrade_options[i]["rvalues"])
-                    #push!(line_upgrade_options_each_line[line_name]["xvalues"], Multinode_Inputs.line_upgrade_options[i]["xvalues"])
-                end
+        line_upgrade_options_each_line[line] = Dict([("max_amperage", [existing_line_amps[line]]),
+                                                     ("cost_per_length", [0.0]),
+                                                     ("option_name", ["existing line"])
+                                                     #("rvalues", [Multinode_Inputs.line_upgrade_options[i]["rvalues"]]),
+                                                     #("xvalues", [Multinode_Inputs.line_upgrade_options[i]["xvalues"]])
+                                                    ])
+        for i in sort(collect(keys(Multinode_Inputs.line_upgrade_options)), by = string)
+            if line in lowercase.(string.(Multinode_Inputs.line_upgrade_options[i]["locations"]))
+                push!(line_upgrade_options_each_line[line]["max_amperage"], Multinode_Inputs.line_upgrade_options[i]["max_amps"])
+                push!(line_upgrade_options_each_line[line]["cost_per_length"], Multinode_Inputs.line_upgrade_options[i]["cost_per_meter"])
+                push!(line_upgrade_options_each_line[line]["option_name"], string(i))
+                #push!(line_upgrade_options_each_line[line_name]["rvalues"], Multinode_Inputs.line_upgrade_options[i]["rvalues"])
+                #push!(line_upgrade_options_each_line[line_name]["xvalues"], Multinode_Inputs.line_upgrade_options[i]["xvalues"])
             end
         end
     end
 
     return line_upgrade_options_each_line
+end
+
+
+function CheckLineUpgradeOptions(Multinode_Inputs, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    if isempty(Multinode_Inputs.line_upgrade_options)
+        @warn "model_line_upgrades is true, but the line_upgrade_options are empty, so there are no lines that can be upgraded."
+        return
+    end
+
+    lines_in_data_eng = Dict(lowercase(string(name)) => line_data for (name, line_data) in get(data_eng, "line", Dict()))
+    options_below_existing = Dict{String, Vector{String}}()
+
+    for option_name in sort(collect(keys(Multinode_Inputs.line_upgrade_options)), by = string)
+        option = Multinode_Inputs.line_upgrade_options[option_name]
+        for key in ["locations", "max_amps", "cost_per_meter"]
+            if !haskey(option, key)
+                throw(@error("The line upgrade option \"$(option_name)\" does not have the key \"$(key)\". Each line upgrade option needs the keys \"locations\", \"max_amps\", and \"cost_per_meter\"."))
+            end
+        end
+        if !(option["max_amps"] isa Real) || option["max_amps"] <= 0
+            throw(@error("The max_amps of the line upgrade option \"$(option_name)\" must be a number greater than zero. Note that the existing line from the dss file is automatically an option at no cost, so it does not need to be defined as an option."))
+        end
+        if !(option["cost_per_meter"] isa Real) || option["cost_per_meter"] < 0
+            throw(@error("The cost_per_meter of the line upgrade option \"$(option_name)\" must be a number that is not negative."))
+        end
+        if isempty(option["locations"])
+            throw(@error("The line upgrade option \"$(option_name)\" does not list any locations."))
+        end
+
+        for line_name in option["locations"]
+            lowercase_name = lowercase(string(line_name))
+            if !haskey(lines_in_data_eng, lowercase_name)
+                throw(@error("The line \"$(line_name)\" in the locations of the line upgrade option \"$(option_name)\" is not a line in the PMD network. The lines in the network are: $(sort(collect(keys(lines_in_data_eng))))"))
+            end
+            existing_amps = ExistingLineAmps(lines_in_data_eng[lowercase_name], data_eng)
+            if !isfinite(existing_amps)
+                throw(@error("The line \"$(line_name)\" does not have a current rating (emergamps) in the PMD network, so the line can't be upgraded. Please define the emergamps of the line (or its linecode) in the dss file."))
+            end
+            if option["max_amps"] == existing_amps && option["cost_per_meter"] == 0
+                throw(@error("The line upgrade option \"$(option_name)\" has the same max_amps ($(existing_amps)) as the existing line \"$(line_name)\" and a cost_per_meter of 0. The existing line from the dss file is automatically an option at no cost, so please remove this option (or this line from its locations)."))
+            end
+            if option["max_amps"] < existing_amps
+                push!(get!(options_below_existing, string(option_name), String[]), "$(lowercase_name) ($(existing_amps) A)")
+            end
+        end
+    end
+
+    for (option_name, lines) in options_below_existing
+        @warn "The line upgrade option \"$(option_name)\" has fewer amps (max_amps = $(Multinode_Inputs.line_upgrade_options[option_name]["max_amps"])) than the existing line for these lines: $(lines). The option would not be an upgrade, and it would not be chosen because it costs more and carries less than the existing line."
+    end
 end
 
 
@@ -397,8 +455,8 @@ function model_line_upgrades(pm, Multinode_Inputs, LineInfo, data_eng)
     @variable(pm.model, line_cost[lines_for_upgrades] >= 0 )
     @variable(pm.model, line_max_amps[lines_for_upgrades] >= 0)
     
-    line_upgrade_options_each_line = CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs)
-    
+    line_upgrade_options_each_line = CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs, ExistingLineAmpsFromDataEng(data_eng, Multinode_Inputs))
+
     for line in lines_for_upgrades
 
         number_of_entries = length(line_upgrade_options_each_line[line]["max_amperage"])
@@ -763,8 +821,8 @@ end
 
 function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = false)
     # Note: This function was generated with the assistance of AI.
-    # The outage simulator does not allow line flow violations
-    if !Multinode_Inputs.allow_line_flow_constraint_violations || outage_simulator
+    
+    if !Multinode_Inputs.allow_line_flow_constraint_violations || outage_simulator # The outage simulator does not allow line flow violations
         return
     end
 
@@ -801,9 +859,6 @@ end
 
 function ApplyTransformerUpgradeSettingsToDataEng!(data_eng, Multinode_Inputs)
     # Note: This function was generated with the assistance of AI.
-    # If transformer upgrades are modeled, the apparent power limit that PMD applies to each conductor of an upgradable transformer (sm_ub) is set to the largest rating of the existing transformer and 
-    # the upgrade options, so that PMD's limit (which is based on the existing transformer) does not prevent the use of an upgrade. The rating that is chosen for the transformer is applied 
-    # with the upgrade constraints (see AddTransformerPowerLimitsToPMDTimesteps).
     if !Multinode_Inputs.model_transformer_upgrades
         return
     end
@@ -820,17 +875,44 @@ end
 
 function RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
     # Note: This function was generated with the assistance of AI.
-  
+    if !Multinode_Inputs.model_line_upgrades
+        return
+    end
+
     for line in create_list_of_upgradable_lines(Multinode_Inputs)
         if !haskey(get(data_eng, "line", Dict()), line)
             continue # The line name is checked in RunDataChecks
         end
         line_data = data_eng["line"][line]
         # The linecode is applied to the line first, and then removed from it, because PMD would otherwise copy the cm_ub from the linecode back to the line when creating the math model
-        PowerModelsDistribution._apply_linecode!(line_data, data_eng)
+        existing_amps = ExistingLineAmps(line_data, data_eng)
         delete!(line_data, "linecode")
         delete!(line_data, "cm_ub")
+        if !isfinite(existing_amps)
+            continue # The existing line does not have a rating, which is checked in RunDataChecks
+        end
+        line_data["existing_current_rating_amps"] = existing_amps
+        option_amps = [existing_amps]
+        for option in values(Multinode_Inputs.line_upgrade_options)
+            if line in lowercase.(string.(option["locations"]))
+                push!(option_amps, option["max_amps"])
+            end
+        end
+        line_data["cm_ub"] = fill(Float64(maximum(option_amps)), length(line_data["f_connections"]))
     end
+end
+
+
+function ExistingLineAmpsFromDataEng(data_eng, Multinode_Inputs)
+    # Returns a dictionary of the existing current rating (amps) for each upgradable line, which was saved in data_eng by RemoveCurrentLimitsFromUpgradableLines!
+    existing_line_amps = Dict{String, Float64}()
+    for line in create_list_of_upgradable_lines(Multinode_Inputs)
+        if !haskey(get(data_eng, "line", Dict()), line) || !haskey(data_eng["line"][line], "existing_current_rating_amps")
+            throw(@error("The existing current rating of the line \"$(line)\" was not found in the PMD model, so the line can't be upgraded. Please check that the line is in the dss file and has a current rating (emergamps)."))
+        end
+        existing_line_amps[line] = data_eng["line"][line]["existing_current_rating_amps"]
+    end
+    return existing_line_amps
 end
 
 
@@ -985,8 +1067,7 @@ end
 
 function TotalGridPurchaseAtNode(m, node, time_step)
     # This function was generated with the assistance of AI.
-    # The total power purchased from the grid at a REopt node in a time step. The facility meter node is indexed by energy tier (and the total is the sum over the tiers), 
-    # and the other nodes are not indexed by energy tier because tiered energy rates are only supported at the facility meter node
+    # The non-facility-meter nodes are not indexed by energy tier because tiered energy rates are only supported currently at the facility meter node
     grid_purchase = m[Symbol("dvGridPurchase_"*string(node))]
     if ndims(grid_purchase) == 1
         return grid_purchase[time_step]
@@ -1723,7 +1804,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     # Add constraints for maximum power through each line. The power flow variables are per phase, so the limit for each phase of a line is the current rating of the line multiplied by the line-to-neutral voltage (LineInfo[line]["maximum_power_kw"] is also the limit for each phase)
     if Multinode_Inputs.model_line_upgrades
         print("Adding simple powerflow constraints to allow for line upgrades")
-        line_upgrade_options_each_line = CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs)
+        line_upgrade_options_each_line = CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs, ExistingLineAmpsFromDataEng(data_eng, Multinode_Inputs))
         for line in lines
 
             if line in keys(line_upgrade_options_each_line)
@@ -2922,13 +3003,18 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
     if Multinode_Inputs.PMD_network_input isa AbstractDict
         data_eng = deepcopy(Multinode_Inputs.PMD_network_input) # The network input can be a dictionary that was already parsed
     else
-        data_eng = PowerModelsDistribution.parse_file(Multinode_Inputs.PMD_network_input, transformations=[PowerModelsDistribution.remove_all_bounds!])
+        data_eng = PowerModelsDistribution.parse_file(Multinode_Inputs.PMD_network_input) # The bounds are removed below (and the current limits of the lines are needed for the line upgrade options)
     end
 
     PowerModelsDistribution.remove_all_bounds!(data_eng; exclude = ["cm_ub","sm_ub","energy_ub"]) # Note: voltage bounds are manually applied later
 
     # Check that each REopt node is a bus in the network (with the same capitalization)
     CheckThatREoptNodesAreBusses(Multinode_Inputs, data_eng)
+
+    # Check the line upgrade options
+    if Multinode_Inputs.model_line_upgrades
+        CheckLineUpgradeOptions(Multinode_Inputs, data_eng)
+    end
 
     # Check the transformer upgrade options
     if Multinode_Inputs.model_transformer_upgrades

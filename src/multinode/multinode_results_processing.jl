@@ -189,11 +189,13 @@ end
 
 
 function Process_Line_Upgrades(m, line_upgrade_options_each_line, Multinode_Inputs, TimeStamp)
+    # This function was generated with the assistance of AI
 
-    line_keys = collect(keys(line_upgrade_options_each_line))
+    line_keys = sort(collect(keys(line_upgrade_options_each_line)))
     n = length(line_keys)
     col_Line             = Vector{Any}(undef, n)
     col_Upgraded         = Vector{String}(undef, n)
+    col_Option           = Vector{String}(undef, n)
     col_MaximumRatedAmps = Vector{Any}(undef, n)
     col_UpgradeCost      = Vector{Any}(undef, n)
 
@@ -203,10 +205,12 @@ function Process_Line_Upgrades(m, line_upgrade_options_each_line, Multinode_Inpu
         maximum_amps = sum(value.(m[Symbol(dv)][i])*line_upgrade_options_each_line[line]["max_amperage"][i] for i in 1:number_of_entries)
         upgraded_cost = round(value.(m[Symbol("line_cost")][line]), digits = 0)
 
-        upgraded = Int(round(value.(m[Symbol(dv)][1]), digits=0)) != 1 ? "Yes" : "No"
+        chosen_option = argmax([value(m[Symbol(dv)][i]) for i in 1:number_of_entries])
+        upgraded = chosen_option != 1 ? "Yes" : "No"
 
         col_Line[idx]             = line
         col_Upgraded[idx]         = upgraded
+        col_Option[idx]           = line_upgrade_options_each_line[line]["option_name"][chosen_option]
         col_MaximumRatedAmps[idx] = maximum_amps
         col_UpgradeCost[idx]      = upgraded_cost
     end
@@ -214,6 +218,7 @@ function Process_Line_Upgrades(m, line_upgrade_options_each_line, Multinode_Inpu
     line_upgrade_results = DataFrame(
         Line             = col_Line,
         Upgraded         = col_Upgraded,
+        Option           = col_Option,
         MaximumRatedAmps = col_MaximumRatedAmps,
         UpgradeCost      = col_UpgradeCost,
     )
