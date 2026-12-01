@@ -71,6 +71,9 @@
     allow_line_flow_constraint_violations::Bool=false, 
     allowed_line_flow_fraction_increase::Real=0.1, # The fraction that the flow on a line can be above the line's rating when allow_line_flow_constraint_violations is true (for example, 0.25 allows 125% of the rating)
     line_flow_violation_cost::Real=100, 
+    allow_transformer_power_violation::Bool=false, # If true, the real power through each phase of a transformer can be above the transformer's rating (the nominal kVA divided by the number of phases), at a cost
+    transformer_power_variation_allowance_fraction::Real=0.75, # The fraction that the power through a transformer phase can be above the rating when allow_transformer_power_violation is true (for example, 0.75 allows 175% of the rating)
+    cost_per_transformer_power_violation::Real=1000, # The cost (in dollars) for each kW of power above the transformer's rating, for each time step (the largest violation of the phases of a transformer is used). This is a penalty and it is not scaled to a full year
     allow_dropped_load_in_main_optimization::Bool=false,
     cost_per_kwh_dropped_load::Real=100,
     run_Xpress_model_presolve::Bool=true,  
@@ -143,6 +146,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
     allow_line_flow_constraint_violations
     allowed_line_flow_fraction_increase
     line_flow_violation_cost
+    allow_transformer_power_violation
+    transformer_power_variation_allowance_fraction
+    cost_per_transformer_power_violation
     allow_dropped_load_in_main_optimization
     cost_per_kwh_dropped_load
     run_Xpress_model_presolve  
@@ -214,6 +220,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         allow_line_flow_constraint_violations::Bool=false,
         allowed_line_flow_fraction_increase::Real=0.1,
         line_flow_violation_cost::Real=100,
+        allow_transformer_power_violation::Bool=false,
+        transformer_power_variation_allowance_fraction::Real=0.75,
+        cost_per_transformer_power_violation::Real=1000,
         allow_dropped_load_in_main_optimization::Bool=false,
         cost_per_kwh_dropped_load::Real=100,
         run_Xpress_model_presolve::Bool=true,  
@@ -354,6 +363,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         allow_line_flow_constraint_violations,
         allowed_line_flow_fraction_increase,
         line_flow_violation_cost,
+        allow_transformer_power_violation,
+        transformer_power_variation_allowance_fraction,
+        cost_per_transformer_power_violation,
         allow_dropped_load_in_main_optimization,
         cost_per_kwh_dropped_load,
         run_Xpress_model_presolve,  

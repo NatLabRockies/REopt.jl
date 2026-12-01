@@ -380,7 +380,11 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
                 push!(DataLabels,"  Line Flow Violation Cost (penalty)")
                 push!(Data, haskey(model, :LineFlowViolationCost) ? round(value(model[:LineFlowViolationCost]), digits=2) : "Not evaluated")
             end
-            if !(Multinode_Inputs.allow_bus_voltage_violations || Multinode_Inputs.allow_line_flow_constraint_violations)
+            if Multinode_Inputs.allow_transformer_power_violation
+                push!(DataLabels,"  Transformer Power Violation Cost (penalty)")
+                push!(Data, haskey(model, :TransformerPowerViolationCost) ? round(value(model[:TransformerPowerViolationCost]), digits=2) : "Not evaluated")
+            end
+            if !(Multinode_Inputs.allow_bus_voltage_violations || Multinode_Inputs.allow_line_flow_constraint_violations || Multinode_Inputs.allow_transformer_power_violation)
                 push!(DataLabels,"  No diagnostics were run")
                 push!(Data, "")
             end
@@ -1021,6 +1025,79 @@ function LineFlowViolationDataFrame(line_flow_violation_results)
                      Maximum_Flow_Percent_Of_Rating = [r["maximum_flow_percent_of_rating"] for r in line_results],
                      Time_Steps_With_Violation = [r["number_of_time_steps_with_violation"] for r in line_results],
                      Percent_Of_Modeled_Time_Steps_With_Violation = [r["percent_of_modeled_time_steps_with_violation"] for r in line_results])
+end
+
+
+function process_transformer_power_violation_results(Multinode_Inputs, model)
+    # Note: This function was generated with the assistance of AI.
+    tolerance_kw = 0.001
+    PMD_time_steps = Multinode_Inputs.PMD_time_steps
+    time_steps_without_PMD = Int[]
+    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+        time_steps_without_PMD = setdiff(collect(1:Int(8760 * Multinode_Inputs.time_steps_per_hour)), PMD_time_steps)
+    end
+
+    ratings = model[:TransformerPowerRatedKw]
+    violations_by_transformer = Dict{String, Dict{Int, Float64}}() # For each transformer, the violation (kW) at each REopt time step with a violation
+    power_flow_model = Dict{String, String}()
+    number_of_modeled_time_steps = Dict{String, Int}()
+    if haskey(model, :dvTransformerPowerViolationPMD)
+        violation_values = value.(model[:dvTransformerPowerViolationPMD])
+        for transformer in violation_values.axes[1]
+            power_flow_model[string(transformer)] = "PMD"
+            number_of_modeled_time_steps[string(transformer)] = length(PMD_time_steps)
+            for network_id in violation_values.axes[2]
+                if violation_values[transformer, network_id] > tolerance_kw
+                    get!(violations_by_transformer, string(transformer), Dict{Int, Float64}())[PMD_time_steps[network_id]] = violation_values[transformer, network_id]
+                end
+            end
+        end
+    end
+    if haskey(model, :dvTransformerPowerViolationSimplePF)
+        violation_values = value.(model[:dvTransformerPowerViolationSimplePF])
+        for transformer in violation_values.axes[1]
+            power_flow_model[string(transformer)] = "Simple powerflow"
+            number_of_modeled_time_steps[string(transformer)] = length(time_steps_without_PMD)
+            for index in violation_values.axes[2]
+                if violation_values[transformer, index] > tolerance_kw
+                    get!(violations_by_transformer, string(transformer), Dict{Int, Float64}())[time_steps_without_PMD[index]] = violation_values[transformer, index]
+                end
+            end
+        end
+    end
+
+    transformers_with_violations = Dict{String, Any}()
+    for (transformer, violations) in violations_by_transformer
+        rated_power = ratings[transformer]
+        maximum_violation = maximum(values(violations))
+        transformers_with_violations[transformer] = Dict("power_flow_model" => power_flow_model[transformer],
+                                                         "rated_power_kw_per_phase" => round(rated_power, digits = 3),
+                                                         "maximum_violation_kw" => round(maximum_violation, digits = 3),
+                                                         "maximum_power_percent_of_rating" => round(100 * (rated_power + maximum_violation) / rated_power, digits = 1),
+                                                         "number_of_time_steps_with_violation" => length(violations),
+                                                         "percent_of_modeled_time_steps_with_violation" => round(100 * length(violations) / number_of_modeled_time_steps[transformer], digits = 2),
+                                                         "REopt_time_steps_with_violation" => sort(collect(keys(violations))))
+    end
+
+    return Dict("total_transformer_power_violation_cost" => value(model[:TransformerPowerViolationCost]),
+                "cost_per_transformer_power_violation_per_kw" => Multinode_Inputs.cost_per_transformer_power_violation,
+                "transformer_power_variation_allowance_fraction" => Multinode_Inputs.transformer_power_variation_allowance_fraction,
+                "number_of_transformers_with_violations" => length(transformers_with_violations),
+                "transformers_with_violations" => transformers_with_violations)
+end
+
+
+function TransformerPowerViolationDataFrame(transformer_power_violation_results)
+    # This function was generated with the assistance of AI.
+    transformers = sort(collect(keys(transformer_power_violation_results["transformers_with_violations"])))
+    results = [transformer_power_violation_results["transformers_with_violations"][t] for t in transformers]
+    return DataFrame(Transformer = transformers,
+                     Power_Flow_Model = [r["power_flow_model"] for r in results],
+                     Rated_Power_kW_Per_Phase = [r["rated_power_kw_per_phase"] for r in results],
+                     Maximum_Violation_kW = [r["maximum_violation_kw"] for r in results],
+                     Maximum_Power_Percent_Of_Rating = [r["maximum_power_percent_of_rating"] for r in results],
+                     Time_Steps_With_Violation = [r["number_of_time_steps_with_violation"] for r in results],
+                     Percent_Of_Modeled_Time_Steps_With_Violation = [r["percent_of_modeled_time_steps_with_violation"] for r in results])
 end
 
 
