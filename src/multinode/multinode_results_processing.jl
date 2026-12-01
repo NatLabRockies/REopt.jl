@@ -1004,7 +1004,7 @@ function process_line_flow_violation_results(Multinode_Inputs, model, LineInfo)
 
     return Dict("total_line_flow_violation_cost" => value(model[:LineFlowViolationCost]),
                 "line_flow_violation_cost_per_kw" => Multinode_Inputs.line_flow_violation_cost,
-                "percent_allowed_line_flow_increased" => Multinode_Inputs.percent_allowed_line_flow_increased,
+                "allowed_line_flow_fraction_increase" => Multinode_Inputs.allowed_line_flow_fraction_increase,
                 "number_of_modeled_time_steps" => number_of_modeled_time_steps,
                 "number_of_lines_with_violations" => length(lines_with_violations),
                 "lines_with_violations" => lines_with_violations)

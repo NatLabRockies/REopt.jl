@@ -69,7 +69,7 @@
     bus_per_unit_voltage_target_lower_bound::Real=0.95,
     cost_per_voltage_violation_per_timestep::Real=1000,
     allow_line_flow_constraint_violations::Bool=false, 
-    percent_allowed_line_flow_increased::Real=10.0, 
+    allowed_line_flow_fraction_increase::Real=0.1, # The fraction that the flow on a line can be above the line's rating when allow_line_flow_constraint_violations is true (for example, 0.25 allows 125% of the rating)
     line_flow_violation_cost::Real=100, 
     allow_dropped_load_in_main_optimization::Bool=false,
     cost_per_kwh_dropped_load::Real=100,
@@ -141,7 +141,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
     bus_per_unit_voltage_target_lower_bound
     cost_per_voltage_violation_per_timestep
     allow_line_flow_constraint_violations
-    percent_allowed_line_flow_increased
+    allowed_line_flow_fraction_increase
     line_flow_violation_cost
     allow_dropped_load_in_main_optimization
     cost_per_kwh_dropped_load
@@ -212,7 +212,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_per_unit_voltage_target_lower_bound::Real=0.95,
         cost_per_voltage_violation_per_timestep::Real=1000,
         allow_line_flow_constraint_violations::Bool=false,
-        percent_allowed_line_flow_increased::Real=10.0,
+        allowed_line_flow_fraction_increase::Real=0.1,
         line_flow_violation_cost::Real=100,
         allow_dropped_load_in_main_optimization::Bool=false,
         cost_per_kwh_dropped_load::Real=100,
@@ -352,7 +352,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_per_unit_voltage_target_lower_bound,
         cost_per_voltage_violation_per_timestep,
         allow_line_flow_constraint_violations,
-        percent_allowed_line_flow_increased,
+        allowed_line_flow_fraction_increase,
         line_flow_violation_cost,
         allow_dropped_load_in_main_optimization,
         cost_per_kwh_dropped_load,

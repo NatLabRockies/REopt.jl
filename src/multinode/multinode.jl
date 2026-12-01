@@ -663,7 +663,7 @@ function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; ou
         return
     end
 
-    multiplier = 1 + Multinode_Inputs.percent_allowed_line_flow_increased/100
+    multiplier = 1 + Multinode_Inputs.allowed_line_flow_fraction_increase
 
     for (line_name, line_data) in get(data_eng, "line", Dict())
         # The linecode is applied to the line first, so that the current limit from the linecode is on the line
@@ -1494,13 +1494,13 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     else
         print("\n Line and phase information, shown if display_information_during_modeling_run is set to true in the inputs dictionary: [")
 
-        # If line flow violations are allowed, the flow on the lines with a rating can be above the rating (up to percent_allowed_line_flow_increased) at a cost for each kW above the rating. 
+        # If line flow violations are allowed, the flow on the lines with a rating can be above the rating (up to allowed_line_flow_fraction_increase) at a cost for each kW above the rating. 
         # There is one violation variable for each line and time step, which is the largest violation of the phases of the line
         lines_with_flow_violations = String[]
         if Multinode_Inputs.allow_line_flow_constraint_violations
             # This if statement was generated with the assistance of AI.
             lines_with_flow_violations = sort([line for line in lines if !(line in keys(transformer_busses)) && haskey(LineInfo, line) && isfinite(LineInfo[line]["rated_power_kw"])])
-            allowed_fraction = Multinode_Inputs.percent_allowed_line_flow_increased / 100
+            allowed_fraction = Multinode_Inputs.allowed_line_flow_fraction_increase
             if !isempty(lines_with_flow_violations)
                 @variable(m, dvLineFlowViolationSimplePF[line in lines_with_flow_violations, t in indeces], lower_bound = 0, upper_bound = LineInfo[line]["rated_power_kw"] * allowed_fraction)
             end
@@ -1719,9 +1719,9 @@ end
 function AddLineRatedPowerToLineInfo!(LineInfo, Multinode_Inputs, data_eng)
     # Note: This function was generated with the assistance of AI.
     # Adds the "rated_power_kw" to the LineInfo of each line: the rating of the line (the emergamps that PMD assigns to the line) as the power for each phase (kW). The "maximum_power_kw" of the lines is the 
-    # largest flow that is allowed when line flow violations are allowed, which is the rating increased by percent_allowed_line_flow_increased (see ApplyLineFlowViolationSettingsToDataEng!). 
+    # largest flow that is allowed when line flow violations are allowed, which is the rating increased by allowed_line_flow_fraction_increase (see ApplyLineFlowViolationSettingsToDataEng!). 
     # Lines without a current limit (including the branches that represent transformers) have a rating of Inf.
-    multiplier = 1 + Multinode_Inputs.percent_allowed_line_flow_increased/100
+    multiplier = 1 + Multinode_Inputs.allowed_line_flow_fraction_increase
     for (line, info) in LineInfo
         if haskey(get(data_eng, "line", Dict()), line) && isfinite(info["maximum_power_kw"])
             info["rated_power_kw"] = info["maximum_power_kw"] / multiplier
@@ -1736,7 +1736,7 @@ function AddLineFlowViolationsToPMDTimesteps(pm, Multinode_Inputs, LineInfo)
     # Note: This function was generated with the assistance of AI.
     m = pm.model
     PMD_time_steps = collect(1:length(Multinode_Inputs.PMD_time_steps))
-    allowed_fraction = Multinode_Inputs.percent_allowed_line_flow_increased / 100
+    allowed_fraction = Multinode_Inputs.allowed_line_flow_fraction_increase
     rated_lines = sort([line for (line, info) in LineInfo if isfinite(info["rated_power_kw"])])
 
     if isempty(rated_lines)
@@ -2599,8 +2599,8 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         if Multinode_Inputs.model_line_upgrades
             throw(@error("The model_line_upgrades and allow_line_flow_constraint_violations inputs can't both be true. Please set one of them to false."))
         end
-        if Multinode_Inputs.percent_allowed_line_flow_increased < 0
-            throw(@error("The percent_allowed_line_flow_increased input cannot be negative."))
+        if Multinode_Inputs.allowed_line_flow_fraction_increase < 0
+            throw(@error("The allowed_line_flow_fraction_increase input cannot be negative."))
         end
         if Multinode_Inputs.line_flow_violation_cost < 0
             throw(@error("The line_flow_violation_cost input cannot be negative."))
