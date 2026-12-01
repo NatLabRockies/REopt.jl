@@ -68,13 +68,16 @@
     bus_per_unit_voltage_target_upper_bound::Real=1.05,
     bus_per_unit_voltage_target_lower_bound::Real=0.95,
     cost_per_voltage_violation_per_timestep::Real=1000,
+    allow_line_flow_constraint_violations::Bool=false, 
+    percent_allowed_line_flow_increased::Real=10.0, 
+    line_flow_violation_cost::Real=100, 
     allow_dropped_load_in_main_optimization::Bool=false,
     cost_per_kwh_dropped_load::Real=100,
     run_Xpress_model_presolve::Bool=true,  
     run_IIS_on_nonoptimal_models::Bool=false,
     load_profiles_for_outage_sim_if_using_the_fraction_method::Array=[]
 
-The `grid_available_timesteps`, `grid_outage_timesteps`, and `battery_recharge_timesteps_after_grid_outage` fields of the struct are not inputs. They are derived from 
+The `grid_available_timesteps`, `grid_outage_timesteps`, and `battery_recharge_timesteps_after_grid_outage` fields of the struct are not inputs. They are derived from
 `single_outage_start_time_step`, `single_outage_end_time_step`, `model_outages_with_outages_vector`, `outages_vector`, and `battery_recharge_hours_after_grid_outage`.
 """
 
@@ -137,6 +140,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
     bus_per_unit_voltage_target_upper_bound
     bus_per_unit_voltage_target_lower_bound
     cost_per_voltage_violation_per_timestep
+    allow_line_flow_constraint_violations
+    percent_allowed_line_flow_increased
+    line_flow_violation_cost
     allow_dropped_load_in_main_optimization
     cost_per_kwh_dropped_load
     run_Xpress_model_presolve  
@@ -205,6 +211,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_per_unit_voltage_target_upper_bound::Real=1.05,
         bus_per_unit_voltage_target_lower_bound::Real=0.95,
         cost_per_voltage_violation_per_timestep::Real=1000,
+        allow_line_flow_constraint_violations::Bool=false,
+        percent_allowed_line_flow_increased::Real=10.0,
+        line_flow_violation_cost::Real=100,
         allow_dropped_load_in_main_optimization::Bool=false,
         cost_per_kwh_dropped_load::Real=100,
         run_Xpress_model_presolve::Bool=true,  
@@ -342,6 +351,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_per_unit_voltage_target_upper_bound,
         bus_per_unit_voltage_target_lower_bound,
         cost_per_voltage_violation_per_timestep,
+        allow_line_flow_constraint_violations,
+        percent_allowed_line_flow_increased,
+        line_flow_violation_cost,
         allow_dropped_load_in_main_optimization,
         cost_per_kwh_dropped_load,
         run_Xpress_model_presolve,  

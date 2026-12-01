@@ -375,7 +375,12 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
             if Multinode_Inputs.allow_bus_voltage_violations
                 push!(DataLabels,"  Number of Bus Voltage Violations")
                 push!(Data, sum(round.(Int, value.(model[Symbol("binBusVoltageViolation")]).data)))
-            else
+            end
+            if Multinode_Inputs.allow_line_flow_constraint_violations
+                push!(DataLabels,"  Line Flow Violation Cost (penalty)")
+                push!(Data, haskey(model, :LineFlowViolationCost) ? round(value(model[:LineFlowViolationCost]), digits=2) : "Not evaluated")
+            end
+            if !(Multinode_Inputs.allow_bus_voltage_violations || Multinode_Inputs.allow_line_flow_constraint_violations)
                 push!(DataLabels,"  No diagnostics were run")
                 push!(Data, "")
             end
@@ -954,6 +959,68 @@ function process_model_diagnostics_bus_voltage_violations(Multinode_Inputs, pm)
     end
 
     return bus_voltage_violation_results
+end
+
+
+function process_line_flow_violation_results(Multinode_Inputs, model, LineInfo)
+    # Note: This function was generated with the assistance of AI.
+    tolerance_kw = 0.0001 # Violations above 0.0001 kW are included
+    PMD_time_steps = Multinode_Inputs.PMD_time_steps
+    time_steps_without_PMD = Int[]
+    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+        time_steps_without_PMD = setdiff(collect(1:Int(8760 * Multinode_Inputs.time_steps_per_hour)), PMD_time_steps)
+    end
+    number_of_modeled_time_steps = length(PMD_time_steps) + length(time_steps_without_PMD)
+
+    violations_by_line = Dict{String, Dict{Int, Float64}}() # For each line, the violation (kW) at each REopt time step with a violation
+    if haskey(model, :dvLineFlowViolationPMD)
+        violation_values = value.(model[:dvLineFlowViolationPMD])
+        for line in violation_values.axes[1], PMD_time_step in violation_values.axes[2]
+            if violation_values[line, PMD_time_step] > tolerance_kw
+                get!(violations_by_line, string(line), Dict{Int, Float64}())[PMD_time_steps[PMD_time_step]] = violation_values[line, PMD_time_step]
+            end
+        end
+    end
+    if haskey(model, :dvLineFlowViolationSimplePF)
+        violation_values = value.(model[:dvLineFlowViolationSimplePF])
+        for line in violation_values.axes[1], index in violation_values.axes[2]
+            if violation_values[line, index] > tolerance_kw
+                get!(violations_by_line, string(line), Dict{Int, Float64}())[time_steps_without_PMD[index]] = violation_values[line, index]
+            end
+        end
+    end
+
+    lines_with_violations = Dict{String, Any}()
+    for (line, violations) in violations_by_line
+        rated_power = LineInfo[line]["rated_power_kw"]
+        maximum_violation = maximum(values(violations))
+        lines_with_violations[line] = Dict("rated_power_kw_per_phase" => round(rated_power, digits = 3),
+                                           "maximum_violation_kw" => round(maximum_violation, digits = 3),
+                                           "maximum_flow_percent_of_rating" => round(100 * (rated_power + maximum_violation) / rated_power, digits = 1),
+                                           "number_of_time_steps_with_violation" => length(violations),
+                                           "percent_of_modeled_time_steps_with_violation" => round(100 * length(violations) / number_of_modeled_time_steps, digits = 2),
+                                           "REopt_time_steps_with_violation" => sort(collect(keys(violations))))
+    end
+
+    return Dict("total_line_flow_violation_cost" => value(model[:LineFlowViolationCost]),
+                "line_flow_violation_cost_per_kw" => Multinode_Inputs.line_flow_violation_cost,
+                "percent_allowed_line_flow_increased" => Multinode_Inputs.percent_allowed_line_flow_increased,
+                "number_of_modeled_time_steps" => number_of_modeled_time_steps,
+                "number_of_lines_with_violations" => length(lines_with_violations),
+                "lines_with_violations" => lines_with_violations)
+end
+
+
+function LineFlowViolationDataFrame(line_flow_violation_results)
+    # This function was generated with the assistance of AI.
+    lines = sort(collect(keys(line_flow_violation_results["lines_with_violations"])))
+    line_results = [line_flow_violation_results["lines_with_violations"][line] for line in lines]
+    return DataFrame(Line = lines,
+                     Rated_Power_kW_Per_Phase = [r["rated_power_kw_per_phase"] for r in line_results],
+                     Maximum_Violation_kW = [r["maximum_violation_kw"] for r in line_results],
+                     Maximum_Flow_Percent_Of_Rating = [r["maximum_flow_percent_of_rating"] for r in line_results],
+                     Time_Steps_With_Violation = [r["number_of_time_steps_with_violation"] for r in line_results],
+                     Percent_Of_Modeled_Time_Steps_With_Violation = [r["percent_of_modeled_time_steps_with_violation"] for r in line_results])
 end
 
 

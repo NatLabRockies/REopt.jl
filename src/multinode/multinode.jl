@@ -124,6 +124,14 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             DataFrames_of_Results["Results_Line_Upgrade_Summary"] = line_upgrade_results
         end
 
+        # Summarize the line flow violations
+        if Multinode_Inputs.allow_line_flow_constraint_violations
+            line_flow_violation_results = process_line_flow_violation_results(Multinode_Inputs, pm.model, LineInfo_PMD)
+            DataFrames_of_Results["Line_Flow_Violation_Summary"] = LineFlowViolationDataFrame(line_flow_violation_results)
+        else
+            line_flow_violation_results = "N/A"
+        end
+
         ComputationTime_EntireModel_Milliseconds, ComputationTime_EntireModel_Minutes = CalculateComputationTime(StartTime_EntireModel)
         time_results["ComputationTime_EntireModel_Minutes"] = ComputationTime_EntireModel_Minutes
         
@@ -150,6 +158,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("single_outage_simulator_model", single_model_outage_simulator),
                                 ("data_math_mn", data_math_mn),
                                 ("model_diagnostics_bus_voltage_violations", model_diagnostics_bus_voltage_violations),
+                                ("line_flow_violation_results", line_flow_violation_results),
                                 ("load_phase_dictionary", load_phase_dictionary),
                                 ("gen_ind_e_to_REopt_node", gen_ind_e_to_REopt_node),
                                 ("REopt_gen_ind_e", REopt_gen_ind_e),
@@ -647,10 +656,28 @@ function CreatePMDGenerators(Multinode_Inputs, data_eng, REopt_nodes; combined_R
 end
 
 
+function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = false)
+    # Note: This function was generated with the assistance of AI.
+    # The outage simulator does not allow line flow violations
+    if !Multinode_Inputs.allow_line_flow_constraint_violations || outage_simulator
+        return
+    end
+
+    multiplier = 1 + Multinode_Inputs.percent_allowed_line_flow_increased/100
+
+    for (line_name, line_data) in get(data_eng, "line", Dict())
+        # The linecode is applied to the line first, so that the current limit from the linecode is on the line
+        PowerModelsDistribution._apply_linecode!(line_data, data_eng)
+        if haskey(line_data, "cm_ub")
+            line_data["cm_ub"] = line_data["cm_ub"] .* multiplier
+        end
+    end
+end
+
+
 function RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
     # Note: This function was generated with the assistance of AI.
-    # The current limit (cm_ub) of the lines that can be upgraded is removed so that the original rating does not cap the power flow after an upgrade. 
-    # The limit with the upgrade is applied through the line upgrade constraints.
+  
     for line in create_list_of_upgradable_lines(Multinode_Inputs)
         if !haskey(get(data_eng, "line", Dict()), line)
             continue # The line name is checked in RunDataChecks
@@ -680,6 +707,7 @@ function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_
 
     PowerModelsDistribution.remove_all_bounds!(data_eng; exclude = ["cm_ub","sm_ub","energy_ub"]) # Note: voltage bounds are manually applied later
     RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
+    ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = outage_simulator)
 
     data_eng_keys = keys(data_eng)
     print("\n The data_eng keys are $(data_eng_keys)")
@@ -1465,6 +1493,19 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
         end
     else
         print("\n Line and phase information, shown if display_information_during_modeling_run is set to true in the inputs dictionary: [")
+
+        # If line flow violations are allowed, the flow on the lines with a rating can be above the rating (up to percent_allowed_line_flow_increased) at a cost for each kW above the rating. 
+        # There is one violation variable for each line and time step, which is the largest violation of the phases of the line
+        lines_with_flow_violations = String[]
+        if Multinode_Inputs.allow_line_flow_constraint_violations
+            # This if statement was generated with the assistance of AI.
+            lines_with_flow_violations = sort([line for line in lines if !(line in keys(transformer_busses)) && haskey(LineInfo, line) && isfinite(LineInfo[line]["rated_power_kw"])])
+            allowed_fraction = Multinode_Inputs.percent_allowed_line_flow_increased / 100
+            if !isempty(lines_with_flow_violations)
+                @variable(m, dvLineFlowViolationSimplePF[line in lines_with_flow_violations, t in indeces], lower_bound = 0, upper_bound = LineInfo[line]["rated_power_kw"] * allowed_fraction)
+            end
+        end
+
         for line in lines
             Multinode_Inputs.display_information_during_modeling_run ? print("The line is: $(line) which has phases: $(phases_for_each_line[line]), ") : nothing
 
@@ -1474,6 +1515,14 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
                 end
                 @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] <= transformer_limit_kw(line, phase))
                 @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -transformer_limit_kw(line, phase))
+            elseif line in lines_with_flow_violations
+                # This elseif statement was generated with the assistance of AI.
+                rated_power = LineInfo[line]["rated_power_kw"]
+                @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] <= rated_power + m[:dvLineFlowViolationSimplePF][line, t])
+                @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -rated_power - m[:dvLineFlowViolationSimplePF][line, t])
+                for t in indeces
+                    add_to_expression!(m[:LineFlowViolationCost], Multinode_Inputs.line_flow_violation_cost, m[:dvLineFlowViolationSimplePF][line, t])
+                end
             else
                 if LineInfo[line]["maximum_power_kw"] == Inf
                     line_max_power = 1000000000 #LineInfo[line]["maximum_power_kw"]
@@ -1667,6 +1716,82 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
 end
 
 
+function AddLineRatedPowerToLineInfo!(LineInfo, Multinode_Inputs, data_eng)
+    # Note: This function was generated with the assistance of AI.
+    # Adds the "rated_power_kw" to the LineInfo of each line: the rating of the line (the emergamps that PMD assigns to the line) as the power for each phase (kW). The "maximum_power_kw" of the lines is the 
+    # largest flow that is allowed when line flow violations are allowed, which is the rating increased by percent_allowed_line_flow_increased (see ApplyLineFlowViolationSettingsToDataEng!). 
+    # Lines without a current limit (including the branches that represent transformers) have a rating of Inf.
+    multiplier = 1 + Multinode_Inputs.percent_allowed_line_flow_increased/100
+    for (line, info) in LineInfo
+        if haskey(get(data_eng, "line", Dict()), line) && isfinite(info["maximum_power_kw"])
+            info["rated_power_kw"] = info["maximum_power_kw"] / multiplier
+        else
+            info["rated_power_kw"] = Inf
+        end
+    end
+end
+
+
+function AddLineFlowViolationsToPMDTimesteps(pm, Multinode_Inputs, LineInfo)
+    # Note: This function was generated with the assistance of AI.
+    m = pm.model
+    PMD_time_steps = collect(1:length(Multinode_Inputs.PMD_time_steps))
+    allowed_fraction = Multinode_Inputs.percent_allowed_line_flow_increased / 100
+    rated_lines = sort([line for (line, info) in LineInfo if isfinite(info["rated_power_kw"])])
+
+    if isempty(rated_lines)
+        return
+    end
+
+    @variable(m, dvLineFlowViolationPMD[line in rated_lines, ts in PMD_time_steps], lower_bound = 0, upper_bound = LineInfo[line]["rated_power_kw"] * allowed_fraction)
+
+    for line in rated_lines
+        rated_power = LineInfo[line]["rated_power_kw"]
+        i = LineInfo[line]["index"]
+        timestep_for_network_data = 1 # the network configuration is collected from time step 1, which assumes that the network is not changing
+        branch = PowerModelsDistribution.ref(pm, timestep_for_network_data, :branch, i)
+        f_idx = (i, branch["f_bus"], branch["t_bus"])
+        t_idx = (i, branch["t_bus"], branch["f_bus"])
+
+        for ts in PMD_time_steps
+            violation = dvLineFlowViolationPMD[line, ts]
+            p_fr = [PowerModelsDistribution.var(pm, ts, :p, f_idx)[c] for c in branch["f_connections"]]
+            p_to = [PowerModelsDistribution.var(pm, ts, :p, t_idx)[c] for c in branch["t_connections"]]
+            # The vectors are indexed by position, because the connection numbers are not necessarily 1, 2, 3
+            for p_end in (p_fr, p_to), k in eachindex(p_end)
+                @constraint(m, p_end[k] <= rated_power + violation)
+                @constraint(m, p_end[k] >= -rated_power - violation)
+            end
+            add_to_expression!(m[:LineFlowViolationCost], Multinode_Inputs.line_flow_violation_cost, violation)
+        end
+    end
+end
+
+
+function AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo, number_of_time_steps)
+    # Note: This function was generated with the assistance of AI.
+    m = pm.model
+    for (line, info) in LineInfo
+        rated_power = get(info, "rated_power_kw", Inf)
+        if !isfinite(rated_power)
+            continue
+        end
+        i = info["index"]
+        branch = PowerModelsDistribution.ref(pm, 1, :branch, i) # the network configuration is collected from time step 1, which assumes that the network is not changing
+        f_idx = (i, branch["f_bus"], branch["t_bus"])
+        t_idx = (i, branch["t_bus"], branch["f_bus"])
+        for ts in 1:number_of_time_steps
+            p_fr = [PowerModelsDistribution.var(pm, ts, :p, f_idx)[c] for c in branch["f_connections"]]
+            p_to = [PowerModelsDistribution.var(pm, ts, :p, t_idx)[c] for c in branch["t_connections"]]
+            for p_end in (p_fr, p_to), k in eachindex(p_end)
+                @constraint(m, p_end[k] <= rated_power)
+                @constraint(m, p_end[k] >= -rated_power)
+            end
+        end
+    end
+end
+
+
 function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined, data_math_mn, data_eng; OutageSimulator=false, OutageLength_Timesteps=0, allow_upgrades=false)
     
     m = pm.model   
@@ -1693,6 +1818,11 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
 
     REopt_gen_ind_e, load_phase_dictionary, gen_ind_e_to_REopt_node = LinkREoptAndPMD(pm, m, data_math_mn, Multinode_Inputs, REopt_nodes, REoptInputs_Combined; gen_name2ind=gen_name2ind, load_phase_dictionary=load_phase_dictionary, gen_ind_e_to_REopt_node=gen_ind_e_to_REopt_node, node_phase_power=node_phase_power)
     LineInfo = CreateLineInfoDictionary(Multinode_Inputs, pm, data_math_mn)
+    if Multinode_Inputs.allow_line_flow_constraint_violations && !OutageSimulator
+        AddLineRatedPowerToLineInfo!(LineInfo, Multinode_Inputs, data_eng)
+        @expression(m, LineFlowViolationCost, JuMP.AffExpr(0.0)) # The cost of the line flow violations, which is added to by the functions that add the violation variables
+        AddLineFlowViolationsToPMDTimesteps(pm, Multinode_Inputs, LineInfo)
+    end
     AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn)
     
     line_upgrade_options_each_line = "N/A"
@@ -1748,6 +1878,11 @@ function add_objective(pm, Multinode_Inputs, REoptInputs_Combined)
         @info "Allowing bus voltage violations"
         add_bus_voltage_violation_to_the_model(pm, Multinode_Inputs)
         add_to_expression!(Costs, pm.model[:dvBusVoltageViolationCost])
+    end
+
+    if Multinode_Inputs.allow_line_flow_constraint_violations && haskey(pm.model, :LineFlowViolationCost)
+        @info "Including the line flow violation costs in the Costs expression"
+        add_to_expression!(Costs, pm.model[:LineFlowViolationCost])
     end
     
     # Account for any add_soc_incentive inputs that are set to true for the REopt inputs
@@ -2457,6 +2592,19 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     if (Multinode_Inputs.allow_dropped_load) && (Multinode_Inputs.number_of_phases != 1)
         throw(@error("When modeling a multi-phase system, allowing dropped load in the outage simulator is not allowed. Please set the allow_dropped_load input to false."))
+    end
+
+    # Checks for allowing line flow constraint violations
+    if Multinode_Inputs.allow_line_flow_constraint_violations
+        if Multinode_Inputs.model_line_upgrades
+            throw(@error("The model_line_upgrades and allow_line_flow_constraint_violations inputs can't both be true. Please set one of them to false."))
+        end
+        if Multinode_Inputs.percent_allowed_line_flow_increased < 0
+            throw(@error("The percent_allowed_line_flow_increased input cannot be negative."))
+        end
+        if Multinode_Inputs.line_flow_violation_cost < 0
+            throw(@error("The line_flow_violation_cost input cannot be negative."))
+        end
     end
 
     # Currently the simple powerflow model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps

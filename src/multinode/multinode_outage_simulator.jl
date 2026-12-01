@@ -115,6 +115,10 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
             end
             Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined; cached_pmd_info=cached_pmd_info)
             AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn)
+            if Multinode_Inputs.allow_line_flow_constraint_violations
+                # The line flow violations are not allowed in the outage simulator, so the flow of the lines is limited to the rating of the lines
+                AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, OutageLength_TimeSteps_Input)
+            end
         end
 
         if Multinode_Inputs.model_line_upgrades
