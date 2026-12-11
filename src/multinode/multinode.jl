@@ -60,14 +60,14 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             transformer_upgrade_results = "N/A"
         end
 
-        if Multinode_Inputs.run_outage_simulator
-            Outage_Results, single_model_outage_simulator, outage_simulator_time_minutes, outage_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary = run_outage_simulator(DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
-            time_results["Step $(length(keys(time_results))+1): outage_simulator_time_minutes"] = outage_simulator_time_minutes
+        if Multinode_Inputs.run_resilience_simulator
+            Outage_Results, single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary = run_resilience_simulator(DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
+            time_results["Step $(length(keys(time_results))+1): resilience_simulator_time_minutes"] = resilience_simulator_time_minutes
         else
             Outage_Results = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
-            single_model_outage_simulator = "N/A"
-            outage_simulator_time_minutes = "N/A"
-            outage_simulator_results_for_plotting = "N/A"
+            single_model_resilience_simulator = "N/A"
+            resilience_simulator_time_minutes = "N/A"
+            resilience_simulator_results_for_plotting = "N/A"
             outage_survival_results_dictionary = "N/A"
             outage_start_timesteps_dictionary = "N/A"
         end 
@@ -127,7 +127,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             all_line_powerflow_results = combine_PMD_and_simple_powerflow_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_powerflow_model_results)
         end
         print("\n Compiling all the results")
-        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, outage_simulator_time = outage_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_powerflow_model_results=simple_powerflow_model_results, data_eng = data_eng)
+        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, resilience_simulator_time = resilience_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_powerflow_model_results=simple_powerflow_model_results, data_eng = data_eng)
         if line_upgrade_results isa DataFrame
             DataFrames_of_Results["Results_Line_Upgrade_Summary"] = line_upgrade_results
         end
@@ -176,7 +176,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("line_upgrade_results", line_upgrade_results),
                                 ("transformer_upgrade_options", transformer_upgrade_options_each_transformer),
                                 ("transformer_upgrade_results", transformer_upgrade_results),
-                                ("single_outage_simulator_model", single_model_outage_simulator),
+                                ("single_resilience_simulator_model", single_model_resilience_simulator),
                                 ("data_math_mn", data_math_mn),
                                 ("model_diagnostics_bus_voltage_violations", model_diagnostics_bus_voltage_violations),
                                 ("line_flow_violation_results", line_flow_violation_results),
@@ -200,7 +200,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                             ("CompiledResults", CompiledResults),
                             ("REoptInputs_Combined", REoptInputs_Combined),
                             ("substation_power_flow", value.(pm.model[Symbol("dvSubstationPowerFlow")]).data),
-                            ("outage_simulator_results_for_plotting", outage_simulator_results_for_plotting)
+                            ("resilience_simulator_results_for_plotting", resilience_simulator_results_for_plotting)
                         ])
         else
             data_dictionary_for_plots = "N/A"
@@ -701,7 +701,7 @@ function SetTechSizesForBAU(Multinode_Settings)
     Multinode_Settings_No_Techs["single_outage_end_time_step"] = 5 # set to same time as outage start time step so a single outage is not modeled
     Multinode_Settings_No_Techs["model_outages_with_outages_vector"] = false
     Multinode_Settings_No_Techs["outages_vector"] = []
-    Multinode_Settings_No_Techs["run_outage_simulator"] = false
+    Multinode_Settings_No_Techs["run_resilience_simulator"] = false
     Multinode_Settings_No_Techs["model_line_upgrades"] = false
     Multinode_Settings_No_Techs["model_transformer_upgrades"] = false
     Multinode_Settings_No_Techs["allow_export_beyond_substation"] = false
@@ -819,10 +819,10 @@ function CreatePMDGenerators(Multinode_Inputs, data_eng, REopt_nodes; combined_R
 end
 
 
-function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = false)
+function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; resilience_simulator = false)
     # Note: This function was generated with the assistance of AI.
     
-    if !Multinode_Inputs.allow_line_flow_constraint_violations || outage_simulator # The outage simulator does not allow line flow violations
+    if !Multinode_Inputs.allow_line_flow_constraint_violations || resilience_simulator # The outage simulator does not allow line flow violations
         return
     end
 
@@ -838,10 +838,10 @@ function ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; ou
 end
 
 
-function ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = false)
+function ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs; resilience_simulator = false)
     # Note: This function was generated with the assistance of AI.
     
-    if !Multinode_Inputs.allow_transformer_power_violation || outage_simulator  # The outage simulator doesn't allow transformer power violations.
+    if !Multinode_Inputs.allow_transformer_power_violation || resilience_simulator  # The outage simulator doesn't allow transformer power violations.
         return
     end
 
@@ -916,7 +916,7 @@ function ExistingLineAmpsFromDataEng(data_eng, Multinode_Inputs)
 end
 
 
-function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_timesteps, time_results; combined_REopt_inputs = "", outage_simulator = false, BAU_case = false)
+function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_timesteps, time_results; combined_REopt_inputs = "", resilience_simulator = false, BAU_case = false)
     
     if typeof(Multinode_Inputs.PMD_network_input) == String 
         print("\n Parsing the network input file \n")
@@ -932,8 +932,8 @@ function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_
 
     PowerModelsDistribution.remove_all_bounds!(data_eng; exclude = ["cm_ub","sm_ub","energy_ub"]) # Note: voltage bounds are manually applied later
     RemoveCurrentLimitsFromUpgradableLines!(data_eng, Multinode_Inputs)
-    ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = outage_simulator)
-    ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs; outage_simulator = outage_simulator)
+    ApplyLineFlowViolationSettingsToDataEng!(data_eng, Multinode_Inputs; resilience_simulator = resilience_simulator)
+    ApplyTransformerViolationSettingsToDataEng!(data_eng, Multinode_Inputs; resilience_simulator = resilience_simulator)
     ApplyTransformerUpgradeSettingsToDataEng!(data_eng, Multinode_Inputs)
 
     data_eng_keys = keys(data_eng)
@@ -1034,7 +1034,7 @@ function Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, PMD_number_of_
     print("\n The PMD_instantiate_time was: $(PMD_instantiate_time_minutes) minutes \n")
     
     # Record additional computation times for non-outage-simulator models
-    if outage_simulator == false 
+    if resilience_simulator == false 
         if BAU_case == true
             BAU_indicator = "BAU_model_"
         else
@@ -2864,7 +2864,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
 
         # Checking that critical loads are defined, if running a resilience model and/or the outage simulator
-        if Multinode_Inputs.run_outage_simulator || Multinode_Inputs.model_outages_with_outages_vector || ((Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step) > 0 )
+        if Multinode_Inputs.run_resilience_simulator || Multinode_Inputs.model_outages_with_outages_vector || ((Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step) > 0 )
 
             if Multinode_Inputs.critical_load_method == "Fraction"
                 if string(p.s.site.node) ∉ keys(Multinode_Inputs.critical_load_fraction)
@@ -2915,7 +2915,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
     end
 
     # The outage simulator needs a critical load method to define the critical loads
-    if Multinode_Inputs.run_outage_simulator && (Multinode_Inputs.critical_load_method == "N/A")
+    if Multinode_Inputs.run_resilience_simulator && (Multinode_Inputs.critical_load_method == "N/A")
         throw(@error("The outage simulator requires the critical_load_method to be \"Fraction\" or \"TimeSeries\" (it cannot be \"N/A\")"))
     end
 

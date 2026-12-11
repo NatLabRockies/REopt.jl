@@ -39,9 +39,9 @@
     single_outage_end_time_step::Real=0,
     model_outages_with_outages_vector::Bool=false,
     outages_vector::Array=[],
-    run_outage_simulator::Bool=false,
+    run_resilience_simulator::Bool=false,
     allow_dropped_load::Bool=false,
-    outage_simulator_generator_gallons_per_kwh::Real=0.02457,
+    resilience_simulator_generator_gallons_per_kwh::Real=0.02457,
     length_of_simulated_outages_time_steps::Array=[],
     critical_load_method::String="Fraction",
     critical_load_fraction::Dict=Dict(), # Keys are the node numbers (as strings), values are the critical load fractions
@@ -55,7 +55,7 @@
     battery_min_soc_fraction_during_grid_outage_times::Real=0.0,
     battery_recharge_hours_after_grid_outage::Real=24, # Number of hours after each grid outage during which battery_min_soc_fraction_during_non_outage_times is not applied (battery_min_soc_fraction_during_grid_outage_times is applied instead), giving the battery time to recharge
     generate_dictionary_for_plotting::Bool=false,
-    number_of_plots_from_outage_simulator::Real=0,
+    number_of_plots_from_resilience_simulator::Real=0,
   
     generate_same_pv_production_profile_for_each_node::Bool=false,
     pv_inputs_for_standardized_pv_production_profile::Dict=Dict(), 
@@ -118,9 +118,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
     single_outage_end_time_step
     model_outages_with_outages_vector
     outages_vector
-    run_outage_simulator
+    run_resilience_simulator
     allow_dropped_load
-    outage_simulator_generator_gallons_per_kwh
+    resilience_simulator_generator_gallons_per_kwh
     length_of_simulated_outages_time_steps
     critical_load_method
     critical_load_fraction
@@ -133,7 +133,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
     battery_min_soc_fraction_during_grid_outage_times
     battery_recharge_hours_after_grid_outage
     generate_dictionary_for_plotting
-    number_of_plots_from_outage_simulator
+    number_of_plots_from_resilience_simulator
     generate_same_pv_production_profile_for_each_node
     pv_inputs_for_standardized_pv_production_profile 
     display_information_during_modeling_run
@@ -192,9 +192,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         single_outage_end_time_step::Real=0,
         model_outages_with_outages_vector::Bool=false,
         outages_vector::Array=[],
-        run_outage_simulator::Bool=false,
+        run_resilience_simulator::Bool=false,
         allow_dropped_load::Bool=false,
-        outage_simulator_generator_gallons_per_kwh::Real=0.02457,
+        resilience_simulator_generator_gallons_per_kwh::Real=0.02457,
         length_of_simulated_outages_time_steps::Array=[],
         critical_load_method::String="Fraction",
         critical_load_fraction::Dict=Dict(),
@@ -207,7 +207,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         battery_min_soc_fraction_during_grid_outage_times::Real=0.0,
         battery_recharge_hours_after_grid_outage::Real=24,
         generate_dictionary_for_plotting::Bool=false,
-        number_of_plots_from_outage_simulator::Real=0,
+        number_of_plots_from_resilience_simulator::Real=0,
         generate_same_pv_production_profile_for_each_node::Bool=false,
         pv_inputs_for_standardized_pv_production_profile::Dict=Dict(), 
         display_information_during_modeling_run::Bool=false,
@@ -336,9 +336,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
         single_outage_end_time_step,
         model_outages_with_outages_vector,
         outages_vector,
-        run_outage_simulator,
+        run_resilience_simulator,
         allow_dropped_load,
-        outage_simulator_generator_gallons_per_kwh,
+        resilience_simulator_generator_gallons_per_kwh,
         length_of_simulated_outages_time_steps,
         critical_load_method,
         critical_load_fraction,
@@ -351,7 +351,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         battery_min_soc_fraction_during_grid_outage_times,
         battery_recharge_hours_after_grid_outage,
         generate_dictionary_for_plotting,
-        number_of_plots_from_outage_simulator,
+        number_of_plots_from_resilience_simulator,
         generate_same_pv_production_profile_for_each_node,
         pv_inputs_for_standardized_pv_production_profile, 
         display_information_during_modeling_run,

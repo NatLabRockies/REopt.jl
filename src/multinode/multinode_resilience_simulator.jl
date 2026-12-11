@@ -1,18 +1,18 @@
 # REopt®, Copyright (c) Alliance for Sustainable Energy, LLC. See also https://github.com/NREL/REopt.jl/blob/master/LICENSE.
 
-function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined; transformer_upgrade_results = "N/A")
+function run_resilience_simulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined; transformer_upgrade_results = "N/A")
     
     Outage_Results = Dict([])
-    outage_simulator_time_start = now()
-    outage_simulator_results_for_plotting = Dict([])
+    resilience_simulator_time_start = now()
+    resilience_simulator_results_for_plotting = Dict([])
     outage_survival_results_dictionary = Dict([])
     outage_start_timesteps_dictionary = Dict([])
     m_outagesimulator_dictionary = Dict([])
     
-    single_model_outage_simulator = "empty"
+    single_model_resilience_simulator = "empty"
     for i in 1:length(Multinode_Inputs.length_of_simulated_outages_time_steps)
         OutageLength = Multinode_Inputs.length_of_simulated_outages_time_steps[i]
-        pm, OutageLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfOutagesSurvived, single_model_outage_simulator, outage_survival_results, outage_start_timesteps, dropped_load_results_summary, outage_data_for_plotting = Multinode_OutageSimulator(DataDictionaryForEachNode, 
+        pm, OutageLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfOutagesSurvived, single_model_resilience_simulator, outage_survival_results, outage_start_timesteps, dropped_load_results_summary, outage_data_for_plotting = Multinode_OutageSimulator(DataDictionaryForEachNode, 
                                                                                                                                                                                                     REopt_dictionary, 
                                                                                                                                                                                                     Multinode_Inputs, 
                                                                                                                                                                                                     TimeStamp,
@@ -40,15 +40,15 @@ function run_outage_simulator(DataDictionaryForEachNode, REopt_dictionary, Multi
                                                            "OutageLength_TimeSteps_Input"=>OutageLength_TimeSteps_Input])
             
             merge!(outage_data_for_plotting, additional_outage_results_for_plotting)
-            outage_simulator_results_for_plotting[OutageLength_TimeSteps_Input] = outage_data_for_plotting
+            resilience_simulator_results_for_plotting[OutageLength_TimeSteps_Input] = outage_data_for_plotting
         end
 
         outage_survival_results_dictionary[OutageLength] = outage_survival_results
         outage_start_timesteps_dictionary[OutageLength] = outage_start_timesteps
 
     end
-    outage_simulator_time_milliseconds, outage_simulator_time_minutes = CalculateComputationTime(outage_simulator_time_start)
-    return Outage_Results, single_model_outage_simulator, outage_simulator_time_minutes, outage_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary
+    resilience_simulator_time_milliseconds, resilience_simulator_time_minutes = CalculateComputationTime(resilience_simulator_time_start)
+    return Outage_Results, single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary
 end
 
 
@@ -92,7 +92,7 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
         time_results = Dict()
         if Multinode_Inputs.model_type == "PowerModelsDistribution"
             m_outagesimulator = "" # empty the m_outagesimulator variable
-            pm, data_math_mn, data_eng = Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, OutageLength_TimeSteps_Input, time_results; combined_REopt_inputs = REopt_inputs_combined, outage_simulator = true)
+            pm, data_math_mn, data_eng = Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, OutageLength_TimeSteps_Input, time_results; combined_REopt_inputs = REopt_inputs_combined, resilience_simulator = true)
             m_outagesimulator = pm.model # TODO: Confirm that when make changes to pm.model again in the function, that that version of pm.model has the additional constraints defined below for m_outagesimulator
         #elseif
             # Add other options if additional model_types are added
@@ -141,7 +141,7 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
         outage_survival_results[x], SuccessfullySolved, TimeStepsNotSolved = InterpretResult(TimeStepsNotSolved, TerminationStatus, SuccessfullySolved, Multinode_Inputs, x, i, pm.model, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, TimeStamp, TotalTimeSteps, NodeList)
         print("\n The result from run #"*string(RunsTested)*" is: "*TerminationStatus*". Outages survived so far: "*string(SuccessfullySolved)*", Outages tested so far: "*string(RunsTested))
                
-        if Multinode_Inputs.generate_dictionary_for_plotting && (SuccessfullySolved <= Multinode_Inputs.number_of_plots_from_outage_simulator)
+        if Multinode_Inputs.generate_dictionary_for_plotting && (SuccessfullySolved <= Multinode_Inputs.number_of_plots_from_resilience_simulator)
             temp_dict = Dict([])
             temp_dict["model"] = pm.model
             temp_dict["x"] = x
@@ -299,7 +299,7 @@ function AddConstraintsOutageSimulator(Multinode_Inputs, m_outagesimulator, Time
     time_steps_per_hour = Multinode_Inputs.time_steps_per_hour
 
     GenPowerRating = DataDictionaryForEachNode[n]["GeneratorSize"]  
-    GalPerkwh = Multinode_Inputs.outage_simulator_generator_gallons_per_kwh 
+    GalPerkwh = Multinode_Inputs.resilience_simulator_generator_gallons_per_kwh 
     
     # The outage begins at the start of time step i, so the starting charge is the charge at the end of time step i-1
     BatteryChargeStart = i > 1 ? DataDictionaryForEachNode[n]["Battery_charge_kwh"][i-1] : DataDictionaryForEachNode[n]["Battery_initial_charge_kwh"]

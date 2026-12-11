@@ -46,7 +46,7 @@ function Results_Processing_REopt_PMD_Model(m, results, data_math_mn, REoptInput
     end
 
     # Generate inputs that will be used for the multinode outage simulator
-    if Multinode_Inputs.run_outage_simulator
+    if Multinode_Inputs.run_resilience_simulator
         print("\n Generating inputs for the outage simulator \n")
         DataDictionaryForEachNodeForOutageSimulator = REopt.GenerateInputsForOutageSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
         print("\n Completed generating inputs for the outage simulator \n")
@@ -256,7 +256,7 @@ function Process_Transformer_Upgrades(m, transformer_upgrade_options_each_transf
 end
 
 
-function Results_Compilation(model, results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", outage_simulator_time = "", data_eng = "")
+function Results_Compilation(model, results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", resilience_simulator_time = "", data_eng = "")
       
     @info "Compiling the results"
 
@@ -395,9 +395,9 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
                 push!(DataLabels, "  BAU model solve time (minutes)" )
                 push!(Data, round(JuMP.solve_time(bau_model)/60, digits = 2))
             end
-            if Multinode_Inputs.run_outage_simulator
+            if Multinode_Inputs.run_resilience_simulator
                 push!(DataLabels, "  Total outage simulation time (minutes)")
-                push!(Data, outage_simulator_time)
+                push!(Data, resilience_simulator_time)
             end
 
             push!(DataLabels, "----Model Information----")
@@ -526,7 +526,7 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
             # Add the multinode outage results to the dataframe
             push!(DataLabels, "----Multinode Outage Simulator Results----")
             push!(Data, "")
-            if Multinode_Inputs.run_outage_simulator == true
+            if Multinode_Inputs.run_resilience_simulator == true
                 push!(DataLabels, "  Allowed dropped load?")
                 push!(Data, Multinode_Inputs.allow_dropped_load)
                 for i in 1:length(Multinode_Inputs.length_of_simulated_outages_time_steps)

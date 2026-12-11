@@ -210,7 +210,7 @@ include("outagesim/backup_reliability.jl")
 
 include("multinode/reopt_multinode.jl")
 include("multinode/multinode.jl")
-include("multinode/multinode_outage_simulator.jl")
+include("multinode/multinode_resilience_simulator.jl")
 include("multinode/multinode_results_processing.jl")
 include("multinode/multinode_inputs.jl")
 include("multinode/multinode_utils.jl")
