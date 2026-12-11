@@ -61,10 +61,18 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
         end
 
         if Multinode_Inputs.run_resilience_simulator
-            Outage_Results, single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary = run_resilience_simulator(DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
-            time_results["Step $(length(keys(time_results))+1): resilience_simulator_time_minutes"] = resilience_simulator_time_minutes
+            resilience_results = Dict([])
+            resilience_simulator_results_for_plotting = Dict([])
+            outage_survival_results_dictionary = Dict([])
+            outage_start_timesteps_dictionary = Dict([])
+            for resilience_scenario in keys(Multinode_Inputs.resilience_scenarios)
+                
+                resilience_results[resilience_scenario], single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting[resilience_scenario], outage_survival_results_dictionary[resilience_scenario], outage_start_timesteps_dictionary[resilience_scenario] = run_resilience_simulator(Multinode_Inputs.resilience_scenarios[resilience_scenario], DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
+                time_results["Step $(length(keys(time_results))+1): resilience_simulator_time_minutes for $(resilience_scenario)"] = resilience_simulator_time_minutes
+                
+            end
         else
-            Outage_Results = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
+            resilience_results = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
             single_model_resilience_simulator = "N/A"
             resilience_simulator_time_minutes = "N/A"
             resilience_simulator_results_for_plotting = "N/A"
@@ -79,7 +87,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             PrepareElectricLoads(Multinode_Inputs_No_Techs)
             REopt_inputs_combined_No_Techs = PrepareREoptInputs(Multinode_Inputs_No_Techs, Dict()) # The REopt inputs for the BAU case are generated from the inputs without the technologies
             
-            Outage_Results_No_Techs = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
+            Resilience_Results_No_Techs = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
             
             REopt_Results_BAU, PMD_Results_No_Techs, DataFrame_PMD_LineFlow_Summary_No_Techs, 
                 PMD_Dictionary_LineFlow_Power_Series_No_Techs, DataDictionaryForEachNode_No_Techs, 
@@ -98,7 +106,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                 system_results_BAU = "none"
             else
                 ComputationTime_EntireModel = "N/A"
-                system_results_BAU, _ = REopt.Results_Compilation(pm_No_Techs.model, REopt_Results_BAU, PMD_Results_No_Techs, Outage_Results_No_Techs, Multinode_Inputs_No_Techs, DataFrame_PMD_LineFlow_Summary_No_Techs, PMD_Dictionary_LineFlow_Power_Series_No_Techs, TimeStamp, ComputationTime_EntireModel; system_results_BAU = "", data_eng = data_eng_No_Techs)
+                system_results_BAU, _ = REopt.Results_Compilation(pm_No_Techs.model, REopt_Results_BAU, PMD_Results_No_Techs, Resilience_Results_No_Techs, Multinode_Inputs_No_Techs, DataFrame_PMD_LineFlow_Summary_No_Techs, PMD_Dictionary_LineFlow_Power_Series_No_Techs, TimeStamp, ComputationTime_EntireModel; system_results_BAU = "", data_eng = data_eng_No_Techs)
                 time_results["Step $(length(keys(time_results))+1): BAU_model_solve_time_minutes"] = round(JuMP.solve_time(model_BAU)/60, digits = 2)
             end
             print("\n Completed running the BAU case")
@@ -127,7 +135,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             all_line_powerflow_results = combine_PMD_and_simple_powerflow_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_powerflow_model_results)
         end
         print("\n Compiling all the results")
-        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, resilience_simulator_time = resilience_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_powerflow_model_results=simple_powerflow_model_results, data_eng = data_eng)
+        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, resilience_results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, resilience_simulator_time = resilience_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_powerflow_model_results=simple_powerflow_model_results, data_eng = data_eng)
         if line_upgrade_results isa DataFrame
             DataFrames_of_Results["Results_Line_Upgrade_Summary"] = line_upgrade_results
         end
@@ -167,7 +175,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("PMD_data_eng", data_eng),
                                 ("REopt_results", REopt_Results),
                                 ("REopt_results_BAU", REopt_Results_BAU),
-                                ("Outage_Results", Outage_Results),
+                                ("Resilience_Results", resilience_results),
                                 ("DataFrame_LineFlow_Summary", DataFrame_PMD_LineFlow_Summary),
                                 ("Computation_Time_Data", time_results),
                                 ("Line_Info_PMD", LineInfo_PMD),
@@ -220,46 +228,46 @@ function PrepareElectricLoads(Multinode_Inputs)
 
     # Prepare loads for using with the outage simulator, if the fraction method is used for determining the critical load
     if  Multinode_Inputs.critical_load_method == "Fraction"
-        load_profiles_for_outage_sim_if_using_the_fraction_method = Dict([])
+        load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method = Dict([])
         for REopt_inputs in REopt_inputs_all_nodes
-            load_profiles_for_outage_sim_if_using_the_fraction_method[string(REopt_inputs["Site"]["node"])] = deepcopy( REopt_inputs["ElectricLoad"]["loads_kw"] ) # The outage simulator looks up the nodes as strings
+            load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method[string(REopt_inputs["Site"]["node"])] = deepcopy( REopt_inputs["ElectricLoad"]["loads_kw"] ) # The outage simulator looks up the nodes as strings
         end
-        Multinode_Inputs.load_profiles_for_outage_sim_if_using_the_fraction_method = load_profiles_for_outage_sim_if_using_the_fraction_method
+        Multinode_Inputs.load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method = load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method
     else
-        Multinode_Inputs.load_profiles_for_outage_sim_if_using_the_fraction_method = ""
+        Multinode_Inputs.load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method = ""
     end
     
-    # If outages are defined in the optimization, set the loads to the critical loads during the outages
-    if !isempty(Multinode_Inputs.outages_vector)
+    # If substation outages are defined in the optimization, set the loads to the critical loads during the outages. 
+    grid_outage_timesteps = GridOutageTimeStepsFromResilienceScenarios(Multinode_Inputs.resilience_scenarios)
+    if !isempty(grid_outage_timesteps)
+        for i in 1:length(Multinode_Inputs.REopt_inputs_list)
+            if sum(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"]) > 0 # only apply the critical load fraction if there is a load on the node
 
-            for i in 1:length(Multinode_Inputs.REopt_inputs_list)
-                if sum(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"]) > 0 # only apply the critical load fraction if there is a load on the node
+                node = Multinode_Inputs.REopt_inputs_list[i]["Site"]["node"]
 
-                    node = Multinode_Inputs.REopt_inputs_list[i]["Site"]["node"]
-
-                    # Check that the critical load inputs for the node are defined
-                    if Multinode_Inputs.critical_load_method == "Fraction"
-                        if !(string(node) in keys(Multinode_Inputs.critical_load_fraction))
-                            throw(@error("Node $(node) is not listed in the critical_load_fraction dictionary"))
-                        end
-                    elseif Multinode_Inputs.critical_load_method == "TimeSeries"
-                        if !(string(node) in keys(Multinode_Inputs.critical_load_timeseries))
-                            throw(@error("Node $(node) is not listed in the critical_load_timeseries dictionary"))
-                        end
-                    elseif Multinode_Inputs.critical_load_method != "N/A" # With "N/A", the loads are not changed during the outages
-                        throw(@error("Invalid method for generating a critical load was provided"))
+                # Check that the critical load inputs for the node are defined
+                if Multinode_Inputs.critical_load_method == "Fraction"
+                    if !(string(node) in keys(Multinode_Inputs.critical_load_fraction))
+                        throw(@error("Node $(node) is not listed in the critical_load_fraction dictionary"))
                     end
-                    
-                    load_segment_initial = deepcopy(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"])
-                    for outage_timestep in Multinode_Inputs.outages_vector
-                        if Multinode_Inputs.critical_load_method == "Fraction"
-                            Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"][outage_timestep] = Multinode_Inputs.critical_load_fraction[string(node)] * load_segment_initial[outage_timestep]
-                        elseif Multinode_Inputs.critical_load_method == "TimeSeries"
-                            Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"][outage_timestep] = Multinode_Inputs.critical_load_timeseries[string(node)][outage_timestep]
-                        end
+                elseif Multinode_Inputs.critical_load_method == "TimeSeries"
+                    if !(string(node) in keys(Multinode_Inputs.critical_load_timeseries))
+                        throw(@error("Node $(node) is not listed in the critical_load_timeseries dictionary"))
+                    end
+                elseif Multinode_Inputs.critical_load_method != "N/A" # With "N/A", the loads are not changed during the outages
+                    throw(@error("Invalid method for generating a critical load was provided"))
+                end
+                
+                load_segment_initial = deepcopy(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"])
+                for outage_timestep in grid_outage_timesteps
+                    if Multinode_Inputs.critical_load_method == "Fraction"
+                        Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"][outage_timestep] = Multinode_Inputs.critical_load_fraction[string(node)] * load_segment_initial[outage_timestep]
+                    elseif Multinode_Inputs.critical_load_method == "TimeSeries"
+                        Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"][outage_timestep] = Multinode_Inputs.critical_load_timeseries[string(node)][outage_timestep]
                     end
                 end
             end
+        end
     end
 end
 
@@ -566,8 +574,8 @@ end
 
 function SetElectricStorageMinimumSOCFractionForEachNode(Multinode_Inputs)
     # This function was generated with the assistance of AI
-    # The minimum battery state of charge is applied through battery_min_soc_fraction_during_non_outage_times and 
-    # battery_min_soc_fraction_during_grid_outage_times. REopt's soc_min_fraction input applies to every time step (including grid outages), 
+    # The minimum battery state of charge is applied through battery_min_soc_fraction_not_during_resilience_events and 
+    # battery_min_soc_fraction_during_grid_resilience_events. REopt's soc_min_fraction input applies to every time step (including grid outages), 
     # so it would override a lower grid outage minimum. Therefore, it is set to 0 unless the user provides a value.
     for i in 1:length(Multinode_Inputs.REopt_inputs_list)
         if "ElectricStorage" in keys(Multinode_Inputs.REopt_inputs_list[i])
@@ -575,7 +583,7 @@ function SetElectricStorageMinimumSOCFractionForEachNode(Multinode_Inputs)
             if !("soc_min_fraction" in keys(electric_storage_inputs))
                 electric_storage_inputs["soc_min_fraction"] = 0.0
             elseif electric_storage_inputs["soc_min_fraction"] != 0.0
-                @warn "The ElectricStorage soc_min_fraction for the REopt inputs at position $(i) of REopt_inputs_list is $(electric_storage_inputs["soc_min_fraction"]), which is nonzero. This minimum state of charge applies to all time steps, including grid outages, so it takes precedence over battery_min_soc_fraction_during_grid_outage_times and battery_min_soc_fraction_during_non_outage_times when it is larger. Consider setting soc_min_fraction to 0 and using the multinode battery_min_soc_fraction inputs instead."
+                @warn "The ElectricStorage soc_min_fraction for the REopt inputs at position $(i) of REopt_inputs_list is $(electric_storage_inputs["soc_min_fraction"]), which is nonzero. This minimum state of charge applies to all time steps, including grid outages, so it takes precedence over battery_min_soc_fraction_during_grid_resilience_events and battery_min_soc_fraction_not_during_resilience_events when it is larger. Consider setting soc_min_fraction to 0 and using the multinode battery_min_soc_fraction inputs instead."
             end
         end
     end
@@ -662,7 +670,7 @@ function SetTechSizesForBAU(Multinode_Settings)
         end
     end
     
-    Multinode_Settings_No_Techs["outages_vector"] = []
+    Multinode_Settings_No_Techs["resilience_scenarios"] = Dict()
     Multinode_Settings_No_Techs["run_resilience_simulator"] = false
     Multinode_Settings_No_Techs["model_line_upgrades"] = false
     Multinode_Settings_No_Techs["model_transformer_upgrades"] = false
@@ -2092,7 +2100,7 @@ function AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo, number_of_time_ste
 end
 
 
-function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined, data_math_mn, data_eng; OutageSimulator=false, OutageLength_Timesteps=0, allow_upgrades=false)
+function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined, data_math_mn, data_eng; ResilienceSimulator=false, ResilienceEventLength_Timesteps=0, allow_upgrades=false)
     
     m = pm.model   
     REopt_nodes = REopt.GenerateREoptNodesList(Multinode_Inputs)
@@ -2112,13 +2120,13 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
 
     # For the nodes that use the "unbalanced" phase_balancing_approach_for_multiphase_node_export, allocate the node's power to its phases. The phase powers are needed at the PMD time steps, 
     # and at the other time steps if the simple powerflow model is used
-    use_simple_powerflow = Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD && (OutageSimulator == false)
+    use_simple_powerflow = Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD && (ResilienceSimulator == false)
     time_steps_for_phase_power = use_simple_powerflow ? REoptTimeSteps : Multinode_Inputs.PMD_time_steps
     node_phase_power = CreateUnbalancedPhasePowerForNodes(m, Multinode_Inputs, REoptInputs_Combined, REopt_nodes, time_steps_for_phase_power)
 
     REopt_gen_ind_e, load_phase_dictionary, gen_ind_e_to_REopt_node = LinkREoptAndPMD(pm, m, data_math_mn, Multinode_Inputs, REopt_nodes, REoptInputs_Combined; gen_name2ind=gen_name2ind, load_phase_dictionary=load_phase_dictionary, gen_ind_e_to_REopt_node=gen_ind_e_to_REopt_node, node_phase_power=node_phase_power)
     LineInfo = CreateLineInfoDictionary(Multinode_Inputs, pm, data_math_mn)
-    if Multinode_Inputs.allow_line_flow_constraint_violations && !OutageSimulator
+    if Multinode_Inputs.allow_line_flow_constraint_violations && !ResilienceSimulator
         AddLineRatedPowerToLineInfo!(LineInfo, Multinode_Inputs, data_eng)
         @expression(m, LineFlowViolationCost, JuMP.AffExpr(0.0)) # The cost of the line flow violations, which is added to by the functions that add the violation variables
         AddLineFlowViolationsToPMDTimesteps(pm, Multinode_Inputs, LineInfo)
@@ -2129,7 +2137,7 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
         pm, transformer_upgrade_options_each_transformer = model_transformer_upgrades(pm, Multinode_Inputs, data_eng)
         transformer_rating_overrides = m[:TransformerUpgradeRatingKwPerPhase]
     end
-    if Multinode_Inputs.allow_transformer_power_violation && !OutageSimulator
+    if Multinode_Inputs.allow_transformer_power_violation && !ResilienceSimulator
         @expression(m, TransformerPowerViolationCost, JuMP.AffExpr(0.0)) # The cost of the transformer power violations, which is added to by the functions that add the violation variables
         m[:TransformerPowerRatedKw] = Dict{String, Float64}() # The rating (kW for each phase) of each transformer with violation variables (for the results)
         AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Multinode_Inputs = Multinode_Inputs, allow_violations = true)
@@ -2156,7 +2164,7 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
         connections_downstream = "N/A"
     end
 
-    ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, OutageSimulator, OutageLength_Timesteps, data_eng; phases_for_each_line=phases_for_each_line)
+    ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=phases_for_each_line)
     
     LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptInputs_Combined, LineInfo, REopt_gen_ind_e, REoptTimeSteps, REopt_nodes, data_math_mn, data_eng; phases_for_each_line=phases_for_each_line, gen_name2ind=gen_name2ind, load_phase_dictionary=load_phase_dictionary, gen_ind_e_to_REopt_node=gen_ind_e_to_REopt_node)
     
@@ -2281,7 +2289,7 @@ function add_bus_voltage_violation_to_the_model(pm, Multinode_Inputs)
 end
 
 
-function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, OutageSimulator, OutageLength_Timesteps, data_eng; phases_for_each_line=nothing)
+function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=nothing)
     # Apply a variety of grid import and/or export constraints:
     
     # Restrict power flow from the substation if the multinode type is offgrid
@@ -2303,11 +2311,10 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
         RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, REoptTimeSteps, LineInfo, data_eng; Substation_Import_Limit = Multinode_Inputs.substation_import_limit, phases_for_each_line=phases_for_each_line)
     end 
     
-    # Apply a grid outage to the model
-    if !isempty(Multinode_Inputs.outages_vector)
-        print("\n Applying a grid outages on the following timesteps: ")
-        print(Multinode_Inputs.outages_vector)
-        RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, Multinode_Inputs.outages_vector, LineInfo, data_eng; Grid_Outage=true, OutageSimulator = OutageSimulator, OutageLength_Timesteps = OutageLength_Timesteps, phases_for_each_line=phases_for_each_line)
+    # Apply a grid outage to the model (the outage time steps of all of the resilience scenarios with a substation outage are combined, so that the constraints are only added once for each time step)
+    substation_outages = GridOutageTimeStepsFromResilienceScenarios(Multinode_Inputs.resilience_scenarios)
+    if !isempty(substation_outages)
+        RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, substation_outages, LineInfo, data_eng; Grid_Outage=true, ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps, phases_for_each_line=phases_for_each_line)
     end
     
     # Open switches if defined by the user
@@ -2636,7 +2643,7 @@ function Run_REopt_PMD_Model(pm, Multinode_Inputs, timestamp="")
 end
 
 
-function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, line, REoptTimeSteps, LineInfo, data_eng; Grid_Outage=false, Off_Grid=false, Switches_Open=false, Prevent_Export=false, Substation_Export_Limit=1E10, Substation_Import_Limit=1E10, OutageSimulator = false, OutageLength_Timesteps = 0, phases_for_each_line=nothing)
+function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, line, REoptTimeSteps, LineInfo, data_eng; Grid_Outage=false, Off_Grid=false, Switches_Open=false, Prevent_Export=false, Substation_Export_Limit=1E10, Substation_Import_Limit=1E10, ResilienceSimulator = false, ResilienceEventLength_Timesteps = 0, phases_for_each_line=nothing)
     # Function used for restricting power flow for grid outages, times when switches are opened, and substation import and export limits
     
     line = lowercase(line)
@@ -2650,12 +2657,12 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
     end
 
     # Save to a variable the timesteps that the power models distribution model is applied to
-    if OutageSimulator == false
+    if ResilienceSimulator == false
         PMDTimeSteps_InREoptTimes = Multinode_Inputs.PMD_time_steps
         PMDTimeSteps_Indeces = collect(1:length(PMDTimeSteps_InREoptTimes))
-    elseif OutageSimulator == true
-        PMDTimeSteps_InREoptTimes = collect(1:OutageLength_Timesteps)
-        PMDTimeSteps_Indeces = collect(1:OutageLength_Timesteps)
+    elseif ResilienceSimulator == true
+        PMDTimeSteps_InREoptTimes = collect(1:ResilienceEventLength_Timesteps)
+        PMDTimeSteps_Indeces = collect(1:ResilienceEventLength_Timesteps)
     end
 
     i = LineInfo[line]["index"]
@@ -2821,7 +2828,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
 
         # Checking that critical loads are defined, if running a resilience model and/or the outage simulator
-        if Multinode_Inputs.run_resilience_simulator || !isempty(Multinode_Inputs.outages_vector)
+        if Multinode_Inputs.run_resilience_simulator || !isempty(GridOutageTimeStepsFromResilienceScenarios(Multinode_Inputs.resilience_scenarios))
 
             if Multinode_Inputs.critical_load_method == "Fraction"
                 if string(p.s.site.node) ∉ keys(Multinode_Inputs.critical_load_fraction)
@@ -2887,17 +2894,28 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
     end
 
-    if !isempty(Multinode_Inputs.outages_vector)
-        TotalNumberOfTimeSteps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
-        if minimum(Multinode_Inputs.outages_vector) < 1 || maximum(Multinode_Inputs.outages_vector) > TotalNumberOfTimeSteps
-            throw(@error("In the Multinode_Inputs dictionary, the time steps in the outages_vector must be between 1 and the total number of time steps, which is $(TotalNumberOfTimeSteps)"))
+    TotalNumberOfTimeSteps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
+    for (scenario_name, scenario) in Multinode_Inputs.resilience_scenarios
+        # These resilience inputs checks were generated with the assistance of AI.
+        if !(scenario isa AbstractDict)
+            throw(@error("The resilience scenario \"$(scenario_name)\" must be a dictionary."))
+        end
+        if get(scenario, "substation_outage", false) == true
+            if !haskey(scenario, "applicable_timesteps_in_optimization") || isempty(scenario["applicable_timesteps_in_optimization"])
+                throw(@error("The resilience scenario \"$(scenario_name)\" has a substation_outage, so it needs the key \"applicable_timesteps_in_optimization\" with the time steps of the outage."))
+            end
+            scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+            if minimum(scenario_timesteps) < 1 || maximum(scenario_timesteps) > TotalNumberOfTimeSteps
+                throw(@error("In the resilience scenario \"$(scenario_name)\", the applicable_timesteps_in_optimization must be between 1 and the total number of time steps, which is $(TotalNumberOfTimeSteps)"))
+            end
+        end
+        if Multinode_Inputs.run_resilience_simulator
+            if !haskey(scenario, "durations_to_evaluate_in_resilience_simulator_timesteps") || isempty(scenario["durations_to_evaluate_in_resilience_simulator_timesteps"])
+                throw(@error("The resilience scenario \"$(scenario_name)\" needs the key \"durations_to_evaluate_in_resilience_simulator_timesteps\" because run_resilience_simulator is true."))
+            end
         end
     end
     
-    #if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD  &&  (Multinode_Inputs.number_of_phases > 1)
-        #throw(@error("The simple powerflow model is currently not compatible with multiphase systems. Please set apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD to false to run the model only with PowerModelsDistribution."))
-    #end
-
     if Multinode_Inputs.substation_export_limit < 0
         throw(@error("The substation_export_limit input cannot be negative."))
     end
@@ -2938,11 +2956,9 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     # Currently the simple powerflow model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps
     if Multinode_Inputs.number_of_phases != 1
-        if !isempty(Multinode_Inputs.outages_vector)
-            for timestep in Multinode_Inputs.outages_vector
-                if !(timestep in Multinode_Inputs.PMD_time_steps)
-                    throw(@error("For multi-phase systems, all outages must be modeled during times steps modeled with PowerModelsDistribution (PMD)."))
-                end
+        for timestep in GridOutageTimeStepsFromResilienceScenarios(Multinode_Inputs.resilience_scenarios)
+            if !(timestep in Multinode_Inputs.PMD_time_steps)
+                throw(@error("For multi-phase systems, all outages must be modeled during times steps modeled with PowerModelsDistribution (PMD)."))
             end
         end
     end

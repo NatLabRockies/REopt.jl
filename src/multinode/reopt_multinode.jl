@@ -252,10 +252,10 @@ function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}},
 					end
 					# Constraint for min battery state of charge during non-outage times, excluding the recharge window after each grid outage
 					@constraint(m, [ts in setdiff(d.grid_available_timesteps, d.battery_recharge_timesteps_after_grid_outage)],
-                            m[Symbol("dvStoredEnergy"*_n)][b,ts] >=  d.battery_min_soc_fraction_during_non_outage_times * m[Symbol("dvStorageEnergy"*_n)][b])
+                            m[Symbol("dvStoredEnergy"*_n)][b,ts] >= d.battery_min_soc_fraction_not_during_resilience_events * m[Symbol("dvStorageEnergy"*_n)][b])
 					# Constraint for min battery state of charge during grid-outage times and the recharge window after each grid outage
 					@constraint(m, [ts in union(d.grid_outage_timesteps, d.battery_recharge_timesteps_after_grid_outage)],
-                            m[Symbol("dvStoredEnergy"*_n)][b,ts] >=  d.battery_min_soc_fraction_during_grid_outage_times * m[Symbol("dvStorageEnergy"*_n)][b])
+                            m[Symbol("dvStoredEnergy"*_n)][b,ts] >=  d.battery_min_soc_fraction_during_grid_resilience_events * m[Symbol("dvStorageEnergy"*_n)][b])
 				elseif b in p.s.storage.types.hot
 					add_hot_thermal_storage_dispatch_constraints(m, p, b; _n=_n)
 				elseif b in p.s.storage.types.cold

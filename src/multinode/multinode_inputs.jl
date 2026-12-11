@@ -35,22 +35,21 @@
     transformer_upgrade_options::Dict=Dict(), # Each option is a dictionary with the keys "transformers" (the names of the transformers in the dss file that can be upgraded), "max_power_kva" (the rating of the transformer), "number_of_phases" (1, 2, or 3; this must equal the number of phases of every transformer listed), and "cost_per_transformer". The transformer in the dss file is the existing transformer (at no cost) for each transformer that is listed in an option.
     switch_open_timesteps::Dict=Dict(),
     
-    outages_vector::Array=[],
+    resilience_scenarios::Dict=Dict(),
     run_resilience_simulator::Bool=false,
     allow_dropped_load::Bool=false,
     resilience_simulator_generator_gallons_per_kwh::Real=0.02457,
-    length_of_simulated_outages_time_steps::Array=[],
     critical_load_method::String="Fraction",
     critical_load_fraction::Dict=Dict(), # Keys are the node numbers (as strings), values are the critical load fractions
     critical_load_timeseries::Dict=Dict(), # Keys are the node numbers (as strings), values are the critical load time series
-    number_of_outages_to_simulate::Real=0,
+    number_of_resilience_events_to_simulate::Real=0,
     
     time_steps_per_hour::Real=0,
     generator_fuel_gallon_available::Dict=Dict(),
     generators_only_run_during_grid_outage::Bool=false,
-    battery_min_soc_fraction_during_non_outage_times::Real=0.2,
-    battery_min_soc_fraction_during_grid_outage_times::Real=0.0,
-    battery_recharge_hours_after_grid_outage::Real=24, # Number of hours after each grid outage during which battery_min_soc_fraction_during_non_outage_times is not applied (battery_min_soc_fraction_during_grid_outage_times is applied instead), giving the battery time to recharge
+    battery_min_soc_fraction_not_during_resilience_events::Real=0.2,
+    battery_min_soc_fraction_during_grid_resilience_events::Real=0.0,
+    battery_recharge_hours_after_grid_outage::Real=24, # Number of hours after each grid outage during which battery_min_soc_fraction_not_during_resilience_events is not applied (battery_min_soc_fraction_during_grid_resilience_events is applied instead), giving the battery time to recharge
     generate_dictionary_for_plotting::Bool=false,
     number_of_plots_from_resilience_simulator::Real=0,
   
@@ -75,10 +74,10 @@
     cost_per_kwh_dropped_load::Real=100,
     run_Xpress_model_presolve::Bool=true,  
     run_IIS_on_nonoptimal_models::Bool=false,
-    load_profiles_for_outage_sim_if_using_the_fraction_method::Array=[]
+    load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method::Array=[]
 
 The `grid_available_timesteps`, `grid_outage_timesteps`, and `battery_recharge_timesteps_after_grid_outage` fields of the struct are not inputs. They are derived from
-`outages_vector`, and `battery_recharge_hours_after_grid_outage`.
+`resilience_scenarios` (the scenarios with a `substation_outage`), and `battery_recharge_hours_after_grid_outage`.
 """
 
 mutable struct MultinodeInputs <: AbstractMultinode
@@ -111,20 +110,19 @@ mutable struct MultinodeInputs <: AbstractMultinode
     model_transformer_upgrades
     transformer_upgrade_options
     switch_open_timesteps
-    outages_vector
+    resilience_scenarios
     run_resilience_simulator
     allow_dropped_load
     resilience_simulator_generator_gallons_per_kwh
-    length_of_simulated_outages_time_steps
     critical_load_method
     critical_load_fraction
     critical_load_timeseries
-    number_of_outages_to_simulate
+    number_of_resilience_events_to_simulate
     time_steps_per_hour
     generator_fuel_gallon_available
     generators_only_run_during_grid_outage
-    battery_min_soc_fraction_during_non_outage_times
-    battery_min_soc_fraction_during_grid_outage_times
+    battery_min_soc_fraction_not_during_resilience_events
+    battery_min_soc_fraction_during_grid_resilience_events
     battery_recharge_hours_after_grid_outage
     generate_dictionary_for_plotting
     number_of_plots_from_resilience_simulator
@@ -147,7 +145,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
     cost_per_kwh_dropped_load
     run_Xpress_model_presolve  
     run_IIS_on_nonoptimal_models
-    load_profiles_for_outage_sim_if_using_the_fraction_method
+    load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method
     grid_available_timesteps
     grid_outage_timesteps
     battery_recharge_timesteps_after_grid_outage
@@ -182,20 +180,19 @@ mutable struct MultinodeInputs <: AbstractMultinode
         model_transformer_upgrades::Bool=false,
         transformer_upgrade_options::Dict=Dict(),
         switch_open_timesteps::Dict=Dict(),
-        outages_vector::Array=[],
+        resilience_scenarios::Dict=Dict(),
         run_resilience_simulator::Bool=false,
         allow_dropped_load::Bool=false,
         resilience_simulator_generator_gallons_per_kwh::Real=0.02457,
-        length_of_simulated_outages_time_steps::Array=[],
         critical_load_method::String="Fraction",
         critical_load_fraction::Dict=Dict(),
         critical_load_timeseries::Dict=Dict(),
-        number_of_outages_to_simulate::Real=0,
+        number_of_resilience_events_to_simulate::Real=0,
         time_steps_per_hour::Real=0,
         generator_fuel_gallon_available::Dict=Dict(),
         generators_only_run_during_grid_outage::Bool=false,
-        battery_min_soc_fraction_during_non_outage_times::Real=0.2,
-        battery_min_soc_fraction_during_grid_outage_times::Real=0.0,
+        battery_min_soc_fraction_not_during_resilience_events::Real=0.2,
+        battery_min_soc_fraction_during_grid_resilience_events::Real=0.0,
         battery_recharge_hours_after_grid_outage::Real=24,
         generate_dictionary_for_plotting::Bool=false,
         number_of_plots_from_resilience_simulator::Real=0,
@@ -218,7 +215,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         cost_per_kwh_dropped_load::Real=100,
         run_Xpress_model_presolve::Bool=true,  
         run_IIS_on_nonoptimal_models::Bool=false,
-        load_profiles_for_outage_sim_if_using_the_fraction_method::Array=[],
+        load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method::Array=[],
         )
     
     if generate_same_pv_production_profile_for_each_node
@@ -256,8 +253,8 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_neutral_voltage_upper_bound_per_unit = 3.0
     end
 
-    if battery_min_soc_fraction_during_grid_outage_times > battery_min_soc_fraction_during_non_outage_times
-        throw(@error("The code is currently not compatible with the battery_min_soc_fraction_during_grid_outage_times being higher than battery_min_soc_fraction_during_non_outage_times."))
+    if battery_min_soc_fraction_during_grid_resilience_events > battery_min_soc_fraction_not_during_resilience_events
+        throw(@error("The code is currently not compatible with the battery_min_soc_fraction_during_grid_resilience_events being higher than battery_min_soc_fraction_not_during_resilience_events."))
     end
 
     for (node_index, node_inputs) in enumerate(REopt_inputs_list)
@@ -270,11 +267,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
 
     all_timesteps = collect(1:Int(8760 * time_steps_per_hour))
     
-    if !isempty(outages_vector)
-        grid_outage_timesteps = sort(unique(intersect(all_timesteps, outages_vector)))
-    else
-        grid_outage_timesteps = Int[]
-    end
+    grid_outage_timesteps = sort(unique(intersect(all_timesteps, GridOutageTimeStepsFromResilienceScenarios(resilience_scenarios))))
 
     grid_available_timesteps = setdiff(all_timesteps, grid_outage_timesteps)
 
@@ -321,20 +314,19 @@ mutable struct MultinodeInputs <: AbstractMultinode
         model_transformer_upgrades,
         transformer_upgrade_options,
         switch_open_timesteps,
-        outages_vector,
+        resilience_scenarios,
         run_resilience_simulator,
         allow_dropped_load,
         resilience_simulator_generator_gallons_per_kwh,
-        length_of_simulated_outages_time_steps,
         critical_load_method,
         critical_load_fraction,
         critical_load_timeseries,
-        number_of_outages_to_simulate,
+        number_of_resilience_events_to_simulate,
         time_steps_per_hour,
         generator_fuel_gallon_available,
         generators_only_run_during_grid_outage,
-        battery_min_soc_fraction_during_non_outage_times,
-        battery_min_soc_fraction_during_grid_outage_times,
+        battery_min_soc_fraction_not_during_resilience_events,
+        battery_min_soc_fraction_during_grid_resilience_events,
         battery_recharge_hours_after_grid_outage,
         generate_dictionary_for_plotting,
         number_of_plots_from_resilience_simulator,
@@ -357,12 +349,35 @@ mutable struct MultinodeInputs <: AbstractMultinode
         cost_per_kwh_dropped_load,
         run_Xpress_model_presolve,  
         run_IIS_on_nonoptimal_models,
-        load_profiles_for_outage_sim_if_using_the_fraction_method,
+        load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method,
         grid_available_timesteps,
         grid_outage_timesteps,
         battery_recharge_timesteps_after_grid_outage
     )
    
     end
+end
+
+
+function FlattenTimeSteps(time_steps)
+    # This function was generated with the assistance of AI.
+    # Converts time steps that are entered as a number, a vector, a range, or nested vectors/ranges (such as [vcat(1:3, 7:9)]) into one vector of integers
+    if time_steps isa Number
+        return [Int(time_steps)]
+    end
+    return reduce(vcat, [FlattenTimeSteps(t) for t in time_steps]; init = Int[])
+end
+
+
+function GridOutageTimeStepsFromResilienceScenarios(resilience_scenarios)
+    # This function was generated with the assistance of AI.
+    # The time steps of the grid outages that are modeled in the optimization
+    time_steps = Int[]
+    for scenario in values(resilience_scenarios)
+        if get(scenario, "substation_outage", false) == true
+            append!(time_steps, FlattenTimeSteps(get(scenario, "applicable_timesteps_in_optimization", Int[])))
+        end
+    end
+    return sort(unique(time_steps))
 end
 

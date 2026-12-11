@@ -48,7 +48,7 @@ function Results_Processing_REopt_PMD_Model(m, results, data_math_mn, REoptInput
     # Generate inputs that will be used for the multinode outage simulator
     if Multinode_Inputs.run_resilience_simulator
         print("\n Generating inputs for the outage simulator \n")
-        DataDictionaryForEachNodeForOutageSimulator = REopt.GenerateInputsForOutageSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
+        DataDictionaryForEachNodeForOutageSimulator = REopt.GenerateInputsForresilienceSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
         print("\n Completed generating inputs for the outage simulator \n")
     else
         DataDictionaryForEachNodeForOutageSimulator = "N/A"
@@ -256,7 +256,7 @@ function Process_Transformer_Upgrades(m, transformer_upgrade_options_each_transf
 end
 
 
-function Results_Compilation(model, results, PMD_Results, Outage_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", resilience_simulator_time = "", data_eng = "")
+function Results_Compilation(model, results, PMD_Results, Resilience_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", resilience_simulator_time = "", data_eng = "")
       
     @info "Compiling the results"
 
@@ -386,7 +386,7 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
             push!(Data,"")
             push!(DataLabels, "  Number of Variables")
             push!(Data, length(all_variables(model)))
-            push!(DataLabels, "  Computation time, including the BAU model and the outage simulator if used (minutes)")
+            push!(DataLabels, "  Computation time, including the BAU model and the resilience simulator if used (minutes)")
             push!(Data, round(ComputationTime_EntireModel_Minutes, digits=2))
             push!(DataLabels, "  Model solve time (minutes)" )
             push!(Data, round(JuMP.solve_time(model)/60, digits = 2))
@@ -396,7 +396,7 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
                 push!(Data, round(JuMP.solve_time(bau_model)/60, digits = 2))
             end
             if Multinode_Inputs.run_resilience_simulator
-                push!(DataLabels, "  Total outage simulation time (minutes)")
+                push!(DataLabels, "  Total resilience simulation time (minutes)")
                 push!(Data, resilience_simulator_time)
             end
 
@@ -523,29 +523,33 @@ function Results_Compilation(model, results, PMD_Results, Outage_Results, Multin
                 push!(Data, round(mean(simple_powerflow_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0))
             end
 
-            # Add the multinode outage results to the dataframe
-            push!(DataLabels, "----Multinode Outage Simulator Results----")
+            # Add the multinode resilience simulator results to the dataframe (the results are organized by resilience scenario, and then by the length of the resilience event)
+            push!(DataLabels, "----Multinode Resilience Simulator Results----")
             push!(Data, "")
             if Multinode_Inputs.run_resilience_simulator == true
                 push!(DataLabels, "  Allowed dropped load?")
                 push!(Data, Multinode_Inputs.allow_dropped_load)
-                for i in 1:length(Multinode_Inputs.length_of_simulated_outages_time_steps)
-                    OutageLength = Multinode_Inputs.length_of_simulated_outages_time_steps[i]
-                    push!(DataLabels, " --Outage Length: $(OutageLength) time steps--")
+                for scenario_name in sort(collect(keys(Multinode_Inputs.resilience_scenarios)), by = string)
+                    push!(DataLabels, " --Resilience Scenario: $(scenario_name)--")
                     push!(Data, "")
-                    push!(DataLabels, "  Percent of Outages Survived")
-                    push!(Data, string(Outage_Results["$(OutageLength)_timesteps_outage"]["PercentSurvived"])*" %")
-                    push!(DataLabels, "  Total Number of Outages Tested")
-                    push!(Data, Outage_Results["$(OutageLength)_timesteps_outage"]["NumberOfRuns"])
-                    push!(DataLabels, "  Total Number of Outages Survived")
-                    push!(Data, Outage_Results["$(OutageLength)_timesteps_outage"]["NumberOfOutagesSurvived"])
-                    if Multinode_Inputs.allow_dropped_load
-                        push!(DataLabels, "  Average Load Met Fraction")
-                        push!(Data, round(Outage_Results["$(OutageLength)_timesteps_outage"]["dropped_load_results"]["average_load_met_fraction"], digits=5))
-                    end
-                end 
+                    for ResilienceEventLength in Multinode_Inputs.resilience_scenarios[scenario_name]["durations_to_evaluate_in_resilience_simulator_timesteps"]
+                        scenario_results = Resilience_Results[scenario_name]["$(ResilienceEventLength)_timesteps_resilience"]
+                        push!(DataLabels, "  --Resilience Event Length: $(ResilienceEventLength) time steps--")
+                        push!(Data, "")
+                        push!(DataLabels, "  Percent of Resilience Events Survived")
+                        push!(Data, string(scenario_results["PercentSurvived"])*" %")
+                        push!(DataLabels, "  Total Number of Resilience Events Tested")
+                        push!(Data, scenario_results["NumberOfRuns"])
+                        push!(DataLabels, "  Total Number of Resilience Events Survived")
+                        push!(Data, scenario_results["NumberOfResilienceEventsSurvived"])
+                        if Multinode_Inputs.allow_dropped_load
+                            push!(DataLabels, "  Average Load Met Fraction")
+                            push!(Data, round(scenario_results["dropped_load_results"]["average_load_met_fraction"], digits=5))
+                        end
+                    end 
+                end
             else 
-                push!(DataLabels,"Outage modeling was not run")
+                push!(DataLabels,"Resilience simulator was not run")
                 push!(Data,"")
             end
 

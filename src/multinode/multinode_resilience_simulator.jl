@@ -1,18 +1,19 @@
 # REopt®, Copyright (c) Alliance for Sustainable Energy, LLC. See also https://github.com/NREL/REopt.jl/blob/master/LICENSE.
 
-function run_resilience_simulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined; transformer_upgrade_results = "N/A")
+function run_resilience_simulator(resilience_scenario, DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined; transformer_upgrade_results = "N/A")
     
-    Outage_Results = Dict([])
+    resilience_Results = Dict([])
     resilience_simulator_time_start = now()
     resilience_simulator_results_for_plotting = Dict([])
-    outage_survival_results_dictionary = Dict([])
-    outage_start_timesteps_dictionary = Dict([])
-    m_outagesimulator_dictionary = Dict([])
+    resilience_survival_results_dictionary = Dict([])
+    resilience_start_timesteps_dictionary = Dict([])
+    m_resiliencesimulator_dictionary = Dict([])
     
+    
+
     single_model_resilience_simulator = "empty"
-    for i in 1:length(Multinode_Inputs.length_of_simulated_outages_time_steps)
-        OutageLength = Multinode_Inputs.length_of_simulated_outages_time_steps[i]
-        pm, OutageLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfOutagesSurvived, single_model_resilience_simulator, outage_survival_results, outage_start_timesteps, dropped_load_results_summary, outage_data_for_plotting = Multinode_OutageSimulator(DataDictionaryForEachNode, 
+    for resilienceLength in resilience_scenario["durations_to_evaluate_in_resilience_simulator_timesteps"]
+        pm, resilienceLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfresiliencesSurvived, single_model_resilience_simulator, resilience_survival_results, resilience_start_timesteps, dropped_load_results_summary, resilience_data_for_plotting = Multinode_ResilienceSimulator(resilience_scenario,DataDictionaryForEachNode, 
                                                                                                                                                                                                     REopt_dictionary, 
                                                                                                                                                                                                     Multinode_Inputs, 
                                                                                                                                                                                                     TimeStamp,
@@ -21,52 +22,52 @@ function run_resilience_simulator(DataDictionaryForEachNode, REopt_dictionary, M
                                                                                                                                                                                                     REopt_inputs_combined;
                                                                                                                                                                                                     LineInfo_PMD = LineInfo_PMD,
                                                                                                                                                                                                     transformer_upgrade_results = transformer_upgrade_results,
-                                                                                                                                                                                                    NumberOfOutagesToTest = Multinode_Inputs.number_of_outages_to_simulate, 
-                                                                                                                                                                                                    OutageLength_TimeSteps_Input = OutageLength)
-        Outage_Results["$(OutageLength_TimeSteps_Input)_timesteps_outage"] = Dict(["PercentSurvived" => PercentOfOutagesSurvived, 
+                                                                                                                                                                                                    NumberOfresiliencesToTest = Multinode_Inputs.number_of_resilience_events_to_simulate, 
+                                                                                                                                                                                                    resilienceLength_TimeSteps_Input = resilienceLength)
+        resilience_Results["$(resilienceLength_TimeSteps_Input)_timesteps_resilience"] = Dict(["PercentSurvived" => PercentOfresiliencesSurvived, 
                                                                              "NumberOfRuns" => RunNumber,
                                                                              "pm" => pm,
                                                                              "time_steps_not_solved" => TimeStepsNotSolved,  
-                                                                             "NumberOfOutagesSurvived" => SuccessfullySolved, 
-                                                                             "outage_survival_results_each_timestep" => outage_survival_results,
-                                                                             "outage_start_timesteps" => outage_start_timesteps,
+                                                                             "NumberOfResilienceEventsSurvived" => SuccessfullySolved, 
+                                                                             "resilience_survival_results_each_timestep" => resilience_survival_results,
+                                                                             "resilience_start_timesteps" => resilience_start_timesteps,
                                                                              "dropped_load_results" => dropped_load_results_summary ])
         
         if Multinode_Inputs.generate_dictionary_for_plotting
             
-            additional_outage_results_for_plotting = Dict(["outage_survival_results" => outage_survival_results, 
-                                                           "outage_start_timesteps_checked" => outage_start_timesteps, 
+            additional_resilience_results_for_plotting = Dict(["resilience_survival_results" => resilience_survival_results, 
+                                                           "resilience_start_timesteps_checked" => resilience_start_timesteps, 
                                                            "TimeStamp"=>TimeStamp, 
-                                                           "OutageLength_TimeSteps_Input"=>OutageLength_TimeSteps_Input])
+                                                           "resilienceLength_TimeSteps_Input"=>resilienceLength_TimeSteps_Input])
             
-            merge!(outage_data_for_plotting, additional_outage_results_for_plotting)
-            resilience_simulator_results_for_plotting[OutageLength_TimeSteps_Input] = outage_data_for_plotting
+            merge!(resilience_data_for_plotting, additional_resilience_results_for_plotting)
+            resilience_simulator_results_for_plotting[resilienceLength_TimeSteps_Input] = resilience_data_for_plotting
         end
 
-        outage_survival_results_dictionary[OutageLength] = outage_survival_results
-        outage_start_timesteps_dictionary[OutageLength] = outage_start_timesteps
+        resilience_survival_results_dictionary[resilienceLength] = resilience_survival_results
+        resilience_start_timesteps_dictionary[resilienceLength] = resilience_start_timesteps
 
     end
     resilience_simulator_time_milliseconds, resilience_simulator_time_minutes = CalculateComputationTime(resilience_simulator_time_start)
-    return Outage_Results, single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting, outage_survival_results_dictionary, outage_start_timesteps_dictionary
+    return resilience_Results, single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting, resilience_survival_results_dictionary, resilience_start_timesteps_dictionary
 end
 
 
-function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined;
-                                   NumberOfOutagesToTest = 15, OutageLength_TimeSteps_Input = 1, LineInfo_PMD="", transformer_upgrade_results="N/A")
-    # This function runs the outage simulator for a particular outage length
+function Multinode_ResilienceSimulator(resilience_scenario,DataDictionaryForEachNode, REopt_dictionary, Multinode_Inputs, TimeStamp, line_upgrade_options_each_line, line_upgrade_results, REopt_inputs_combined;
+                                   NumberOfresiliencesToTest = 15, resilienceLength_TimeSteps_Input = 1, LineInfo_PMD="", transformer_upgrade_results="N/A")
+    # This function runs the resilience simulator for a particular resilience length
     
     # Initialize variables prior to running the simulator:
     NodeList = string.(GenerateREoptNodesList(Multinode_Inputs))
     #NodesWithPV = DetermineNodesWithPV(DataDictionaryForEachNode, NodeList)
-    m_outagesimulator = ""
+    m_resiliencesimulator = ""
     RunNumber = 0
-    OutageSimulator_LineFromSubstationToFacilityMeter, RunNumber, outage_start_timesteps_checked = PrepareInputsForOutageSimulator(Multinode_Inputs, OutageLength_TimeSteps_Input, NumberOfOutagesToTest)
+    resilienceSimulator_LineFromSubstationToFacilityMeter, RunNumber, resilience_start_timesteps_checked = PrepareInputsForresilienceSimulator(Multinode_Inputs, resilienceLength_TimeSteps_Input, NumberOfresiliencesToTest)
     RunsTested = 0
-    outage_survival_results = -1 * ones(RunNumber)
+    resilience_survival_results = -1 * ones(RunNumber)
     SuccessfullySolved = 0
     TimeStepsNotSolved = []
-    outage_data_for_plotting = Dict([])
+    resilience_data_for_plotting = Dict([])
     pm = ""
     data_math_mn = ""
 
@@ -77,23 +78,23 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
         dropped_load_results_summary = "N/A"
     end
 
-    # Cache PMD information across outage iterations (because the network, REopt node generator mapping, and phase mapping are the same for all of the outages)
+    # Cache PMD information across resilience iterations (because the network, REopt node generator mapping, and phase mapping are the same for all of the resiliences)
     cached_pmd_info = nothing
 
-    if !OutageSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
-        @warn "The battery may charge and discharge at the same time in the outage simulator because the solver is not compatible with indicator constraints."
+    if !resilienceSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
+        @warn "The battery may charge and discharge at the same time in the resilience simulator because the solver is not compatible with indicator constraints."
     end
 
     for x in 1:RunNumber
-        print("\n Outage Simulation Run # "*string(x)*"  of  "*string(RunNumber)*" runs")
+        print("\n resilience Simulation Run # "*string(x)*"  of  "*string(RunNumber)*" runs")
         RunsTested = RunsTested + 1
-        i = outage_start_timesteps_checked[x]
+        i = resilience_start_timesteps_checked[x]
         TotalTimeSteps = 8760*Multinode_Inputs.time_steps_per_hour   
         time_results = Dict()
         if Multinode_Inputs.model_type == "PowerModelsDistribution"
-            m_outagesimulator = "" # empty the m_outagesimulator variable
-            pm, data_math_mn, data_eng = Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, OutageLength_TimeSteps_Input, time_results; combined_REopt_inputs = REopt_inputs_combined, resilience_simulator = true)
-            m_outagesimulator = pm.model # TODO: Confirm that when make changes to pm.model again in the function, that that version of pm.model has the additional constraints defined below for m_outagesimulator
+            m_resiliencesimulator = "" # empty the m_resiliencesimulator variable
+            pm, data_math_mn, data_eng = Create_PMD_Model_For_REopt_Integration(Multinode_Inputs, resilienceLength_TimeSteps_Input, time_results; combined_REopt_inputs = REopt_inputs_combined, resilience_simulator = true)
+            m_resiliencesimulator = pm.model # TODO: Confirm that when make changes to pm.model again in the function, that that version of pm.model has the additional constraints defined below for m_resiliencesimulator
         #elseif
             # Add other options if additional model_types are added
         else
@@ -101,9 +102,9 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
         end
         
         for n in NodeList
-            TimeSteps = OutageLength_TimeSteps_Input
-            AddVariablesOutageSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, n)           
-            AddConstraintsOutageSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, n, i)
+            TimeSteps = resilienceLength_TimeSteps_Input
+            AddVariablesresilienceSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, n)           
+            AddConstraintsresilienceSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, n, i)
         end 
                 
         if Multinode_Inputs.model_type == "PowerModelsDistribution"
@@ -111,17 +112,17 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
                 REopt_nodes_for_cache = REopt.GenerateREoptNodesList(Multinode_Inputs)
                 cached_pmd_info = generate_PMD_information(Multinode_Inputs, REopt_nodes_for_cache, REopt_inputs_combined, data_math_mn)
             end
-            Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined; cached_pmd_info=cached_pmd_info)
+            Connect_To_PMD_Model(resilience_scenario, pm, Multinode_Inputs, data_math_mn, resilienceLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined; cached_pmd_info=cached_pmd_info)
             transformer_rating_overrides = Multinode_Inputs.model_transformer_upgrades ? TransformerRatingOverridesFromUpgradeResults(transformer_upgrade_results) : Dict{String, Any}() # The transformer ratings that were chosen by the main optimization
             AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; rating_per_phase_kw_override = transformer_rating_overrides)
             if Multinode_Inputs.allow_line_flow_constraint_violations
-                # The line flow violations are not allowed in the outage simulator, so the flow of the lines is limited to the rating of the lines
-                AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, OutageLength_TimeSteps_Input)
+                # The line flow violations are not allowed in the resilience simulator, so the flow of the lines is limited to the rating of the lines
+                AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, resilienceLength_TimeSteps_Input)
             end
         end
 
         if Multinode_Inputs.model_line_upgrades
-            AddConstraintsFromLineUpgrades(pm, OutageLength_TimeSteps_Input, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results)
+            AddConstraintsFromLineUpgrades(pm, resilienceLength_TimeSteps_Input, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results)
         end
 
 
@@ -129,7 +130,7 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
             @objective(pm.model, FEASIBILITY_SENSE, 0)
         elseif Multinode_Inputs.allow_dropped_load
             # If allowing dropped load, the objective is to maximize the non-dropped load (weighted by the size of the load)
-            @objective(pm.model, Max, sum(DataDictionaryForEachNode[n]["loads_kw"][i + ts - 1] * pm.model[Symbol("dvLoadMetMultiplier_"*n)][ts] for n in NodeList, ts in 1:OutageLength_TimeSteps_Input))
+            @objective(pm.model, Max, sum(DataDictionaryForEachNode[n]["loads_kw"][i + ts - 1] * pm.model[Symbol("dvLoadMetMultiplier_"*n)][ts] for n in NodeList, ts in 1:resilienceLength_TimeSteps_Input))
         else
             throw(@error("The input for allow_dropped_load is invalid. It must be true or false."))
         end
@@ -138,8 +139,8 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
         results = PowerModelsDistribution.optimize_model!(pm) 
         TerminationStatus = string(results["termination_status"])
                 
-        outage_survival_results[x], SuccessfullySolved, TimeStepsNotSolved = InterpretResult(TimeStepsNotSolved, TerminationStatus, SuccessfullySolved, Multinode_Inputs, x, i, pm.model, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, TimeStamp, TotalTimeSteps, NodeList)
-        print("\n The result from run #"*string(RunsTested)*" is: "*TerminationStatus*". Outages survived so far: "*string(SuccessfullySolved)*", Outages tested so far: "*string(RunsTested))
+        resilience_survival_results[x], SuccessfullySolved, TimeStepsNotSolved = InterpretResult(TimeStepsNotSolved, TerminationStatus, SuccessfullySolved, Multinode_Inputs, x, i, pm.model, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, TimeStamp, TotalTimeSteps, NodeList)
+        print("\n The result from run #"*string(RunsTested)*" is: "*TerminationStatus*". resiliences survived so far: "*string(SuccessfullySolved)*", resiliences tested so far: "*string(RunsTested))
                
         if Multinode_Inputs.generate_dictionary_for_plotting && (SuccessfullySolved <= Multinode_Inputs.number_of_plots_from_resilience_simulator)
             temp_dict = Dict([])
@@ -148,28 +149,28 @@ function Multinode_OutageSimulator(DataDictionaryForEachNode, REopt_dictionary, 
             temp_dict["i"] = i
             temp_dict["TotalTimeSteps"] = TotalTimeSteps
             temp_dict["NodeList"] = NodeList
-            outage_data_for_plotting[SuccessfullySolved] = deepcopy(temp_dict)
+            resilience_data_for_plotting[SuccessfullySolved] = deepcopy(temp_dict)
         end
 
         if Multinode_Inputs.allow_dropped_load && (TerminationStatus == "OPTIMAL")
-            dropped_load_results[x] = ProcessDroppedLoadResults(Multinode_Inputs, pm.model, i, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, NodeList, RunsTested)
+            dropped_load_results[x] = ProcessDroppedLoadResults(Multinode_Inputs, pm.model, i, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, NodeList, RunsTested)
         elseif Multinode_Inputs.allow_dropped_load && (TerminationStatus != "OPTIMAL")
             dropped_load_results[x] = Dict(["load_met_fraction" => 0.0, "Solved"=> "no"])
         end
     
     end
 
-    PercentOfOutagesSurvived = DisplayResultsSummary(SuccessfullySolved, RunNumber, OutageLength_TimeSteps_Input)
+    PercentOfresiliencesSurvived = DisplayResultsSummary(SuccessfullySolved, RunNumber, resilienceLength_TimeSteps_Input)
     
     if Multinode_Inputs.allow_dropped_load
         dropped_load_results_summary = SummarizeDroppedLoadResults(Multinode_Inputs, dropped_load_results)
     end
         
-    return pm, OutageLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfOutagesSurvived, m_outagesimulator, outage_survival_results, outage_start_timesteps_checked, dropped_load_results_summary, outage_data_for_plotting
+    return pm, resilienceLength_TimeSteps_Input, SuccessfullySolved, TimeStepsNotSolved, RunNumber, PercentOfresiliencesSurvived, m_resiliencesimulator, resilience_survival_results, resilience_start_timesteps_checked, dropped_load_results_summary, resilience_data_for_plotting
 end 
 
 
-function ProcessDroppedLoadResults(Multinode_Inputs, model, i, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, NodeList, RunsTested)
+function ProcessDroppedLoadResults(Multinode_Inputs, model, i, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, NodeList, RunsTested)
 
     dropped_load_dictionary = Dict([])
 
@@ -178,12 +179,12 @@ function ProcessDroppedLoadResults(Multinode_Inputs, model, i, DataDictionaryFor
         load_met_multiplier_results[n] = value.(model[Symbol("dvLoadMetMultiplier_"*n)])
     end
 
-    total_load = zeros(OutageLength_TimeSteps_Input)
-    load_met = zeros(OutageLength_TimeSteps_Input)
+    total_load = zeros(resilienceLength_TimeSteps_Input)
+    load_met = zeros(resilienceLength_TimeSteps_Input)
 
-    for ts in collect(1:OutageLength_TimeSteps_Input)
-        total_load[ts] = sum((DataDictionaryForEachNode[n]["loads_kw"][i:(i+OutageLength_TimeSteps_Input-1)])[ts] for n in NodeList)
-        load_met[ts] = sum( (value.(model[Symbol("dvLoadMetMultiplier_"*n)][ts]) * (DataDictionaryForEachNode[n]["loads_kw"][i:(i+OutageLength_TimeSteps_Input-1)])[ts]) for n in NodeList)
+    for ts in collect(1:resilienceLength_TimeSteps_Input)
+        total_load[ts] = sum((DataDictionaryForEachNode[n]["loads_kw"][i:(i+resilienceLength_TimeSteps_Input-1)])[ts] for n in NodeList)
+        load_met[ts] = sum( (value.(model[Symbol("dvLoadMetMultiplier_"*n)][ts]) * (DataDictionaryForEachNode[n]["loads_kw"][i:(i+resilienceLength_TimeSteps_Input-1)])[ts]) for n in NodeList)
     end
 
     total_load_summed = sum(total_load)
@@ -223,85 +224,85 @@ function SummarizeDroppedLoadResults(Multinode_Inputs, dropped_load_results)
     summary = Dict(["minimum_load_met_fraction" => minimum_value, 
                     "average_load_met_fraction" => average_value,
                     "maximum_load_met_fraction" => maximum_value, 
-                    "results_by_outage_simulation" => dropped_load_results])
+                    "results_by_resilience_simulation" => dropped_load_results])
 
     return summary
 end
 
 
-function OutageSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
+function resilienceSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
     # Note: This function was generated with the assistance of AI.
     return string(Multinode_Inputs.optimizer) in ["Xpress.Optimizer", "Gurobi.Optimizer"]
 end
 
 
-function AddVariablesOutageSimulator(Multinode_Inputs, m_outagesimulator, TimeSteps, DataDictionaryForEachNode, n)
+function AddVariablesresilienceSimulator(Multinode_Inputs, m_resiliencesimulator, TimeSteps, DataDictionaryForEachNode, n)
 
     Batterykw = DataDictionaryForEachNode[n]["Battery_kw"]
     
     dv = "dvPVToLoad_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
     dv = "dvBatToLoad_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
     dv = "dvBatToLoadWithEfficiency_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
     dv = "dvGenToLoad_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0)
 
     dv = "dvPVToBat_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0, upper_bound = Batterykw)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0.0, upper_bound = Batterykw)
 
     dv = "dvGridToBat_"*n 
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0, upper_bound = Batterykw)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0, upper_bound = Batterykw)
     dv = "dvGridToLoad_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
     dv = "dvGridPurchase_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)    
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)    
     
     dv = "FuelUsage_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
     dv = "TotalFuelUsage_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, base_name = dv, lower_bound = 0)
     
     dv = "BatteryCharge_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv) 
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv) 
     dv = "SumOfBatFlows_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv)
 
     # Binary used to prevent battery from charging and discharging at the same time. It is only needed for solvers that support indicator constraints.
-    if OutageSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
+    if resilienceSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs)
         dv = "Binary_"*n
-        m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, Bin)
+        m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, Bin)
     end
 
     dv = "TotalExport_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name=dv) 
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name=dv) 
     
     dv = "dvPVToGrid_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
     dv = "dvBatToGrid_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
     dv = "dvBatToGridWithEfficiency_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0) 
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0) 
     dv = "dvGenToGrid_"*n
-    m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
+    m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv, lower_bound = 0)
 
     if Multinode_Inputs.allow_dropped_load
         dv = "dvLoadMetMultiplier_"*n
-        m_outagesimulator[Symbol(dv)] = @variable(m_outagesimulator, [1:TimeSteps], base_name = dv) #, lower_bound = 0, upper_bound = 1)
+        m_resiliencesimulator[Symbol(dv)] = @variable(m_resiliencesimulator, [1:TimeSteps], base_name = dv) #, lower_bound = 0, upper_bound = 1)
     end
 
 end
 
 
-function AddConstraintsOutageSimulator(Multinode_Inputs, m_outagesimulator, TimeSteps, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, n, i)
+function AddConstraintsresilienceSimulator(Multinode_Inputs, m_resiliencesimulator, TimeSteps, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, n, i)
 
     time_steps_per_hour = Multinode_Inputs.time_steps_per_hour
 
     GenPowerRating = DataDictionaryForEachNode[n]["GeneratorSize"]  
     GalPerkwh = Multinode_Inputs.resilience_simulator_generator_gallons_per_kwh 
     
-    # The outage begins at the start of time step i, so the starting charge is the charge at the end of time step i-1
+    # The resilience begins at the start of time step i, so the starting charge is the charge at the end of time step i-1
     BatteryChargeStart = i > 1 ? DataDictionaryForEachNode[n]["Battery_charge_kwh"][i-1] : DataDictionaryForEachNode[n]["Battery_initial_charge_kwh"]
     Batterykw = DataDictionaryForEachNode[n]["Battery_kw"]
     Batterykwh = DataDictionaryForEachNode[n]["Battery_kwh"]
@@ -312,95 +313,95 @@ function AddConstraintsOutageSimulator(Multinode_Inputs, m_outagesimulator, Time
     PVProductionProfile = DataDictionaryForEachNode[n]["PVproductionprofile"]
 
     # Total power export:    
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], (m_outagesimulator[Symbol("TotalExport_"*n)] .== m_outagesimulator[Symbol("dvPVToGrid_"*n)][ts] + 
-                                                                                            m_outagesimulator[Symbol("dvBatToGridWithEfficiency_"*n)][ts] + 
-                                                                                            m_outagesimulator[Symbol("dvGenToGrid_"*n)][ts]))
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], (m_resiliencesimulator[Symbol("TotalExport_"*n)] .== m_resiliencesimulator[Symbol("dvPVToGrid_"*n)][ts] + 
+                                                                                            m_resiliencesimulator[Symbol("dvBatToGridWithEfficiency_"*n)][ts] + 
+                                                                                            m_resiliencesimulator[Symbol("dvGenToGrid_"*n)][ts]))
 
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] .== m_outagesimulator[Symbol("dvBatToLoad_"*n)][ts] * BatteryDischargeEfficiencyFraction)
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvBatToGridWithEfficiency_"*n)][ts] .== m_outagesimulator[Symbol("dvBatToGrid_"*n)][ts] * BatteryDischargeEfficiencyFraction)
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] .== m_resiliencesimulator[Symbol("dvBatToLoad_"*n)][ts] * BatteryDischargeEfficiencyFraction)
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvBatToGridWithEfficiency_"*n)][ts] .== m_resiliencesimulator[Symbol("dvBatToGrid_"*n)][ts] * BatteryDischargeEfficiencyFraction)
 
     # Total PV power constraint:
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvPVToGrid_"*n)][ts] + 
-                                                        m_outagesimulator[Symbol("dvPVToBat_"*n)][ts] + 
-                                                        m_outagesimulator[Symbol("dvPVToLoad_"*n)][ts] .<= PVProductionProfile[i .+ ts .- 1] )
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvPVToGrid_"*n)][ts] + 
+                                                        m_resiliencesimulator[Symbol("dvPVToBat_"*n)][ts] + 
+                                                        m_resiliencesimulator[Symbol("dvPVToLoad_"*n)][ts] .<= PVProductionProfile[i .+ ts .- 1] )
         
     # Grid power import to each node:           
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvGridPurchase_"*n)] .== 
-                                                        m_outagesimulator[Symbol("dvGridToLoad_"*n)][ts] + m_outagesimulator[Symbol("dvGridToBat_"*n)][ts] )
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvGridPurchase_"*n)] .== 
+                                                        m_resiliencesimulator[Symbol("dvGridToLoad_"*n)][ts] + m_resiliencesimulator[Symbol("dvGridToBat_"*n)][ts] )
     
     # Generator constraints:            
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvGenToGrid_"*n)][ts] + 
-                                                        m_outagesimulator[Symbol("dvGenToLoad_"*n)][ts] .<= 
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvGenToGrid_"*n)][ts] + 
+                                                        m_resiliencesimulator[Symbol("dvGenToLoad_"*n)][ts] .<= 
                                                         GenPowerRating ) 
-    @constraint(m_outagesimulator, m_outagesimulator[Symbol("TotalFuelUsage_"*n)] .== sum(m_outagesimulator[Symbol("FuelUsage_"*n)]) )
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("FuelUsage_"*n)][ts] .== (m_outagesimulator[Symbol("dvGenToGrid_"*n)][ts] + m_outagesimulator[Symbol("dvGenToLoad_"*n)][ts])*(1/time_steps_per_hour)*GalPerkwh)
-    @constraint(m_outagesimulator, sum(m_outagesimulator[Symbol("FuelUsage_"*n)]) .<= DataDictionaryForEachNode[n]["Fuel_tank_capacity_gal"] )
+    @constraint(m_resiliencesimulator, m_resiliencesimulator[Symbol("TotalFuelUsage_"*n)] .== sum(m_resiliencesimulator[Symbol("FuelUsage_"*n)]) )
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("FuelUsage_"*n)][ts] .== (m_resiliencesimulator[Symbol("dvGenToGrid_"*n)][ts] + m_resiliencesimulator[Symbol("dvGenToLoad_"*n)][ts])*(1/time_steps_per_hour)*GalPerkwh)
+    @constraint(m_resiliencesimulator, sum(m_resiliencesimulator[Symbol("FuelUsage_"*n)]) .<= DataDictionaryForEachNode[n]["Fuel_tank_capacity_gal"] )
       
     # Battery constraints:
-    @constraint(m_outagesimulator, m_outagesimulator[Symbol("BatteryCharge_"*n)][1] == BatteryChargeStart)
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]],  m_outagesimulator[Symbol("SumOfBatFlows_"*n)][ts] .== 
-                                                        m_outagesimulator[Symbol("dvBatToLoad_"*n)][ts] + 
-                                                        m_outagesimulator[Symbol("dvBatToGrid_"*n)][ts]  - 
-                                                        (BatteryChargeEfficiencyFraction * (m_outagesimulator[Symbol("dvPVToBat_"*n)][ts] + 
-                                                                                           m_outagesimulator[Symbol("dvGridToBat_"*n)][ts])))
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvPVToBat_"*n)][ts] + m_outagesimulator[Symbol("dvGridToBat_"*n)][ts] .<= Batterykw)
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("dvBatToLoad_"*n)][ts] + m_outagesimulator[Symbol("dvBatToGrid_"*n)][ts] .<= Batterykw)
+    @constraint(m_resiliencesimulator, m_resiliencesimulator[Symbol("BatteryCharge_"*n)][1] == BatteryChargeStart)
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]],  m_resiliencesimulator[Symbol("SumOfBatFlows_"*n)][ts] .== 
+                                                        m_resiliencesimulator[Symbol("dvBatToLoad_"*n)][ts] + 
+                                                        m_resiliencesimulator[Symbol("dvBatToGrid_"*n)][ts]  - 
+                                                        (BatteryChargeEfficiencyFraction * (m_resiliencesimulator[Symbol("dvPVToBat_"*n)][ts] + 
+                                                                                           m_resiliencesimulator[Symbol("dvGridToBat_"*n)][ts])))
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvPVToBat_"*n)][ts] + m_resiliencesimulator[Symbol("dvGridToBat_"*n)][ts] .<= Batterykw)
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("dvBatToLoad_"*n)][ts] + m_resiliencesimulator[Symbol("dvBatToGrid_"*n)][ts] .<= Batterykw)
     
     for t in 1:(TimeSteps-1)
-        @constraint(m_outagesimulator, m_outagesimulator[Symbol("BatteryCharge_"*n)][t+1] ==  m_outagesimulator[Symbol("BatteryCharge_"*n)][t] - 
-                                                                                                (((m_outagesimulator[Symbol("SumOfBatFlows_"*n)][t]))/time_steps_per_hour) )
+        @constraint(m_resiliencesimulator, m_resiliencesimulator[Symbol("BatteryCharge_"*n)][t+1] ==  m_resiliencesimulator[Symbol("BatteryCharge_"*n)][t] - 
+                                                                                                (((m_resiliencesimulator[Symbol("SumOfBatFlows_"*n)][t]))/time_steps_per_hour) )
     end 
 
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("BatteryCharge_"*n)][ts] .<= Batterykwh )
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("BatteryCharge_"*n)][ts] .<= Batterykwh )
 
-    battery_min_charge_kwh = Multinode_Inputs.battery_min_soc_fraction_during_grid_outage_times * Batterykwh
-    @constraint(m_outagesimulator, [ts in [1:TimeSteps]], m_outagesimulator[Symbol("BatteryCharge_"*n)][ts] .>= battery_min_charge_kwh)
+    battery_min_charge_kwh = Multinode_Inputs.battery_min_soc_fraction_during_grid_resilience_events * Batterykwh
+    @constraint(m_resiliencesimulator, [ts in [1:TimeSteps]], m_resiliencesimulator[Symbol("BatteryCharge_"*n)][ts] .>= battery_min_charge_kwh)
 
     # The charge at the end of the last time step must also be within the battery limits
-    battery_charge_end_of_last_time_step = m_outagesimulator[Symbol("BatteryCharge_"*n)][TimeSteps] - m_outagesimulator[Symbol("SumOfBatFlows_"*n)][TimeSteps]/time_steps_per_hour
-    @constraint(m_outagesimulator, battery_charge_end_of_last_time_step >= battery_min_charge_kwh)
-    @constraint(m_outagesimulator, battery_charge_end_of_last_time_step <= Batterykwh)
+    battery_charge_end_of_last_time_step = m_resiliencesimulator[Symbol("BatteryCharge_"*n)][TimeSteps] - m_resiliencesimulator[Symbol("SumOfBatFlows_"*n)][TimeSteps]/time_steps_per_hour
+    @constraint(m_resiliencesimulator, battery_charge_end_of_last_time_step >= battery_min_charge_kwh)
+    @constraint(m_resiliencesimulator, battery_charge_end_of_last_time_step <= Batterykwh)
     
     
-    if OutageSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs) # only apply the indicator constraints if using a solver that is compatible with indicator constraints
+    if resilienceSimulatorSolverSupportsIndicatorConstraints(Multinode_Inputs) # only apply the indicator constraints if using a solver that is compatible with indicator constraints
         # Use a binary to prohibit charging and discharging at the same time.
                 
-        binary_var      = m_outagesimulator[Symbol("Binary_"*n)]
-        grid_to_bat_var = m_outagesimulator[Symbol("dvGridToBat_"*n)]
-        pv_to_bat_var   = m_outagesimulator[Symbol("dvPVToBat_"*n)]
-        bat_to_load_var = m_outagesimulator[Symbol("dvBatToLoad_"*n)]
-        bat_to_grid_var = m_outagesimulator[Symbol("dvBatToGrid_"*n)]
-        @constraint(m_outagesimulator, [ts=1:TimeSteps],  binary_var[ts] => {grid_to_bat_var[ts] == 0.0})
-        @constraint(m_outagesimulator, [ts=1:TimeSteps],  binary_var[ts] => {pv_to_bat_var[ts]   == 0.0})
-        @constraint(m_outagesimulator, [ts=1:TimeSteps], !binary_var[ts] => {bat_to_load_var[ts] == 0.0})
-        @constraint(m_outagesimulator, [ts=1:TimeSteps], !binary_var[ts] => {bat_to_grid_var[ts] == 0.0})
+        binary_var      = m_resiliencesimulator[Symbol("Binary_"*n)]
+        grid_to_bat_var = m_resiliencesimulator[Symbol("dvGridToBat_"*n)]
+        pv_to_bat_var   = m_resiliencesimulator[Symbol("dvPVToBat_"*n)]
+        bat_to_load_var = m_resiliencesimulator[Symbol("dvBatToLoad_"*n)]
+        bat_to_grid_var = m_resiliencesimulator[Symbol("dvBatToGrid_"*n)]
+        @constraint(m_resiliencesimulator, [ts=1:TimeSteps],  binary_var[ts] => {grid_to_bat_var[ts] == 0.0})
+        @constraint(m_resiliencesimulator, [ts=1:TimeSteps],  binary_var[ts] => {pv_to_bat_var[ts]   == 0.0})
+        @constraint(m_resiliencesimulator, [ts=1:TimeSteps], !binary_var[ts] => {bat_to_load_var[ts] == 0.0})
+        @constraint(m_resiliencesimulator, [ts=1:TimeSteps], !binary_var[ts] => {bat_to_grid_var[ts] == 0.0})
     end
-    #print("\n OutageLength_TimeSteps_Input are: $(OutageLength_TimeSteps_Input)")
+    #print("\n resilienceLength_TimeSteps_Input are: $(resilienceLength_TimeSteps_Input)")
     #print("\n Timesteps are: $(TimeSteps)")
     # Constraints for meeting the electric load at each node
     if !(Multinode_Inputs.allow_dropped_load)
         #print("\n Adding constraints for not allowing dropped load")
-        @constraint(m_outagesimulator, [ts in [1:OutageLength_TimeSteps_Input]], m_outagesimulator[Symbol("dvPVToLoad_"*n)][ts] + 
-                                    m_outagesimulator[Symbol("dvGridToLoad_"*n)][ts] +
-                                    m_outagesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] + 
-                                    m_outagesimulator[Symbol("dvGenToLoad_"*n)][ts] .== (DataDictionaryForEachNode[n]["loads_kw"][i:(i+OutageLength_TimeSteps_Input-1)])[ts])
+        @constraint(m_resiliencesimulator, [ts in [1:resilienceLength_TimeSteps_Input]], m_resiliencesimulator[Symbol("dvPVToLoad_"*n)][ts] + 
+                                    m_resiliencesimulator[Symbol("dvGridToLoad_"*n)][ts] +
+                                    m_resiliencesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] + 
+                                    m_resiliencesimulator[Symbol("dvGenToLoad_"*n)][ts] .== (DataDictionaryForEachNode[n]["loads_kw"][i:(i+resilienceLength_TimeSteps_Input-1)])[ts])
 
     elseif Multinode_Inputs.allow_dropped_load
-        @info("Allowing dropped load in the outage simulator")
-        @constraint(m_outagesimulator, [ts in [1:OutageLength_TimeSteps_Input]], m_outagesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] .>= 0.0) 
-        @constraint(m_outagesimulator, [ts in [1:OutageLength_TimeSteps_Input]], m_outagesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] .<= 1.0) 
-        @constraint(m_outagesimulator, [ts in [1:OutageLength_TimeSteps_Input]], m_outagesimulator[Symbol("dvPVToLoad_"*n)][ts] + 
-                                    m_outagesimulator[Symbol("dvGridToLoad_"*n)][ts] +
-                                    m_outagesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] + 
-                                    m_outagesimulator[Symbol("dvGenToLoad_"*n)][ts] .== (DataDictionaryForEachNode[n]["loads_kw"][i:(i+OutageLength_TimeSteps_Input-1)][ts]) .* m_outagesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] )
+        @info("Allowing dropped load in the resilience simulator")
+        @constraint(m_resiliencesimulator, [ts in [1:resilienceLength_TimeSteps_Input]], m_resiliencesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] .>= 0.0) 
+        @constraint(m_resiliencesimulator, [ts in [1:resilienceLength_TimeSteps_Input]], m_resiliencesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] .<= 1.0) 
+        @constraint(m_resiliencesimulator, [ts in [1:resilienceLength_TimeSteps_Input]], m_resiliencesimulator[Symbol("dvPVToLoad_"*n)][ts] + 
+                                    m_resiliencesimulator[Symbol("dvGridToLoad_"*n)][ts] +
+                                    m_resiliencesimulator[Symbol("dvBatToLoadWithEfficiency_"*n)][ts] + 
+                                    m_resiliencesimulator[Symbol("dvGenToLoad_"*n)][ts] .== (DataDictionaryForEachNode[n]["loads_kw"][i:(i+resilienceLength_TimeSteps_Input-1)][ts]) .* m_resiliencesimulator[Symbol("dvLoadMetMultiplier_"*n)][ts] )
 
     end                                                
 end
 
 
-function CreateUnbalancedPhasePowerForOutageSimulator(m, Multinode_Inputs, REopt_inputs_combined, REopt_nodes, TimeSteps)
+function CreateUnbalancedPhasePowerForResilienceSimulator(m, Multinode_Inputs, REopt_inputs_combined, REopt_nodes, TimeSteps)
     # Note: this function was generated with the assistance of AI.
-    # The outage simulator version of CreateUnbalancedPhasePowerForNodes (see multinode.jl for the description of the approach)
+    # The resilience simulator version of CreateUnbalancedPhasePowerForNodes (see multinode.jl for the description of the approach)
 
     node_phase_power = Dict{String, Any}()
 
@@ -445,10 +446,10 @@ function CreateUnbalancedPhasePowerForOutageSimulator(m, Multinode_Inputs, REopt
 end
 
 
-function Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined;
+function Connect_To_PMD_Model(resilience_scenario, pm, Multinode_Inputs, data_math_mn, resilienceLength_TimeSteps_Input, LineInfo_PMD, REopt_inputs_combined;
                               cached_pmd_info=nothing)
     # Link the power export decision variables to the PMD model
-    outage_timesteps = collect(1:OutageLength_TimeSteps_Input)
+    resilience_timesteps = collect(1:resilienceLength_TimeSteps_Input)
 
     REopt_nodes = REopt.GenerateREoptNodesList(Multinode_Inputs)
 
@@ -460,7 +461,7 @@ function Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_T
     end
 
     # Allocate the power of the nodes that use the "unbalanced" phase_balancing_approach_for_multiphase_node_export to the phases of the node
-    node_phase_power = CreateUnbalancedPhasePowerForOutageSimulator(pm.model, Multinode_Inputs, REopt_inputs_combined, REopt_nodes, OutageLength_TimeSteps_Input)
+    node_phase_power = CreateUnbalancedPhasePowerForResilienceSimulator(pm.model, Multinode_Inputs, REopt_inputs_combined, REopt_nodes, resilienceLength_TimeSteps_Input)
     p_for_node = Dict(string(p.s.site.node) => p for p in REopt_inputs_combined)
     phase_of_generator = Dict{Int, Int}() # The phase that each PMD generator is for (used for the multiphase nodes)
 
@@ -473,7 +474,7 @@ function Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_T
 
         REopt_gen_ind_e = []
         if Multinode_Inputs.display_information_during_modeling_run 
-            print("\n Gen name to index, outage simulator: ")
+            print("\n Gen name to index, resilience simulator: ")
             print(gen_name2ind)
         end
         
@@ -497,62 +498,68 @@ function Connect_To_PMD_Model(pm, Multinode_Inputs, data_math_mn, OutageLength_T
         number_of_phases_at_load = length(load_phase_dictionary[node])
 
         if PhaseBalancingApproachForNode(Multinode_Inputs, p_for_node[string(node)]) == "balanced"
-            JuMP.@constraint(pm.model, [k in outage_timesteps],  
+            JuMP.@constraint(pm.model, [k in resilience_timesteps],  
                                 PowerModelsDistribution.var(pm, k, :pg, e).data[1] == (1/number_of_phases_at_load) * (pm.model[Symbol("TotalExport_"*string(node))][k] - pm.model[Symbol("dvGridPurchase_"*string(node))][k])   # negative power "generation" is a load
             )
         else
             # "unbalanced": the power of the PMD generator for this phase is the net power that the node's technologies and batteries allocate to the phase (each PMD generator has one conductor, so .data[1] is for the generator's own phase)
-            JuMP.@constraint(pm.model, [k in outage_timesteps],  
+            JuMP.@constraint(pm.model, [k in resilience_timesteps],  
                                 PowerModelsDistribution.var(pm, k, :pg, e).data[1] == node_phase_power[string(node)][phase_of_generator[e], k]
             )
         end
         # TODO: add reactive power to the REopt nodes
         if Multinode_Inputs.model_subtype != "NFAUPowerModel"
-            JuMP.@constraint(pm.model, [k in outage_timesteps],
+            JuMP.@constraint(pm.model, [k in resilience_timesteps],
                                 PowerModelsDistribution.var(pm, k, :qg, e).data[1]  == 0.0 #(1/number_of_phases_at_load) * (m[Symbol("TotalExport_"*string(gen_ind_e_to_REopt_node[e]))][k] - m[Symbol("dvGridPurchase_"*string(gen_ind_e_to_REopt_node[e]))][k]) 
             )
         end
     end
     
-    # Prevent power from entering the multinode to simulate a power outage.
-    substation_line_index = LineInfo_PMD[lowercase(Multinode_Inputs.substation_line)]["index"]
-    timestep_for_network_data = 1 # collect the network configuration information from timestep 1, which assumes that the network is not changing (fair to assume with the REopt integration)
-    branch_sub = PowerModelsDistribution.ref(pm, timestep_for_network_data, :branch, substation_line_index)
-    f_bus = branch_sub["f_bus"]
-    t_bus = branch_sub["t_bus"]
-    f_connections = branch_sub["f_connections"]
-    t_connections = branch_sub["t_connections"]
-    f_idx = (substation_line_index, f_bus, t_bus)
-    t_idx = (substation_line_index, t_bus, f_bus)
+    if "substation_outage" in keys(resilience_scenario)
+        if resilience_scenario["substation_outage"] == true
+            # Prevent power from entering the multinode to simulate a power outage.
+            substation_line_index = LineInfo_PMD[lowercase(Multinode_Inputs.substation_line)]["index"]
+            timestep_for_network_data = 1 # collect the network configuration information from timestep 1, which assumes that the network is not changing (fair to assume with the REopt integration)
+            branch_sub = PowerModelsDistribution.ref(pm, timestep_for_network_data, :branch, substation_line_index)
+            f_bus = branch_sub["f_bus"]
+            t_bus = branch_sub["t_bus"]
+            f_connections = branch_sub["f_connections"]
+            t_connections = branch_sub["t_connections"]
+            f_idx = (substation_line_index, f_bus, t_bus)
+            t_idx = (substation_line_index, t_bus, f_bus)
 
-    for PMD_time_step in outage_timesteps
-        p_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :p, f_idx)[c] for c in f_connections]
-        p_to = [PowerModelsDistribution.var(pm, PMD_time_step, :p, t_idx)[c] for c in t_connections]
+            for PMD_time_step in resilience_timesteps
+                p_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :p, f_idx)[c] for c in f_connections]
+                p_to = [PowerModelsDistribution.var(pm, PMD_time_step, :p, t_idx)[c] for c in t_connections]
 
-        if Multinode_Inputs.model_subtype != "NFAUPowerModel"
-            q_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :q, f_idx)[c] for c in f_connections]
-            q_to = [PowerModelsDistribution.var(pm, PMD_time_step, :q, t_idx)[c] for c in t_connections]
-        end
+                if Multinode_Inputs.model_subtype != "NFAUPowerModel"
+                    q_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :q, f_idx)[c] for c in f_connections]
+                    q_to = [PowerModelsDistribution.var(pm, PMD_time_step, :q, t_idx)[c] for c in t_connections]
+                end
 
-        # p_fr, p_to, q_fr, and q_to are vectors ordered like f_connections and t_connections, so they are indexed by position (the connection numbers are not necessarily 1, 2, 3)
-        JuMP.@constraint(pm.model, [k in eachindex(p_fr)], p_fr[k] == 0)  # The _fr and _to variables are just indicating power flow in either direction on the line. In PMD, there is a constraint that requires  p_to = -p_fr 
-        JuMP.@constraint(pm.model, [k in eachindex(p_to)], p_to[k] == 0)  # TODO test removing the "fr" constraints here in order to reduce the # of constraints in the model
-        if Multinode_Inputs.model_subtype != "NFAUPowerModel"
-            if Multinode_Inputs.number_of_phases == 1        
-                JuMP.@constraint(pm.model, [k in eachindex(q_fr)], q_fr[k] == 0)
-                JuMP.@constraint(pm.model, [k in eachindex(q_to)], q_to[k] == 0)
-            else
-                JuMP.@constraint(pm.model, [k in eachindex(q_fr)], -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar <= q_fr[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)
-                JuMP.@constraint(pm.model, [k in eachindex(q_to)], -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar <= q_to[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)    
+                # p_fr, p_to, q_fr, and q_to are vectors ordered like f_connections and t_connections, so they are indexed by position (the connection numbers are not necessarily 1, 2, 3)
+                JuMP.@constraint(pm.model, [k in eachindex(p_fr)], p_fr[k] == 0)  # The _fr and _to variables are just indicating power flow in either direction on the line. In PMD, there is a constraint that requires  p_to = -p_fr 
+                JuMP.@constraint(pm.model, [k in eachindex(p_to)], p_to[k] == 0)  # TODO test removing the "fr" constraints here in order to reduce the # of constraints in the model
+                if Multinode_Inputs.model_subtype != "NFAUPowerModel"
+                    if Multinode_Inputs.number_of_phases == 1        
+                        JuMP.@constraint(pm.model, [k in eachindex(q_fr)], q_fr[k] == 0)
+                        JuMP.@constraint(pm.model, [k in eachindex(q_to)], q_to[k] == 0)
+                    else
+                        JuMP.@constraint(pm.model, [k in eachindex(q_fr)], -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar <= q_fr[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)
+                        JuMP.@constraint(pm.model, [k in eachindex(q_to)], -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar <= q_to[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)    
+                    end
+                end
             end
         end
     end
+
+
 end
 
 
-function AddConstraintsFromLineUpgrades(pm, OutageLength_TimeSteps_Input, LineInfo, line_upgrade_options_each_line, line_upgrade_results)
+function AddConstraintsFromLineUpgrades(pm, resilienceLength_TimeSteps_Input, LineInfo, line_upgrade_options_each_line, line_upgrade_results)
     
-    outage_timesteps = collect(1:OutageLength_TimeSteps_Input)
+    resilience_timesteps = collect(1:resilienceLength_TimeSteps_Input)
 
     max_amps_by_line = Dict(line_upgrade_results.Line[r] => line_upgrade_results[r, :MaximumRatedAmps]
                             for r in 1:nrow(line_upgrade_results))
@@ -575,7 +582,7 @@ function AddConstraintsFromLineUpgrades(pm, OutageLength_TimeSteps_Input, LineIn
         f_idx = (i, f_bus, t_bus)
         t_idx = (i, t_bus, f_bus)
 
-        for PMD_time_step in outage_timesteps            
+        for PMD_time_step in resilience_timesteps            
             p_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :p, f_idx)[c] for c in f_connections]
             p_to = [PowerModelsDistribution.var(pm, PMD_time_step, :p, t_idx)[c] for c in t_connections]
             
@@ -636,7 +643,7 @@ function RetrieveBatteryInitialChargeForEachNode(REoptInputs_Combined, node, bat
 end
 
 
-function GenerateInputsForOutageSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
+function GenerateInputsForresilienceSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
     results = REopt_results
                         
     TimeSteps = collect(1:(8760*Multinode_Inputs.time_steps_per_hour))
@@ -647,7 +654,7 @@ function GenerateInputsForOutageSimulator(Multinode_Inputs, REopt_results, REopt
     if Multinode_Inputs.critical_load_method == "Fraction"
         for i in 1:length(NodeList)
             if results[NodeList[i]]["ElectricLoad"]["annual_calculated_kwh"] > 1
-                critical_loads_kw[NodeList[i]] = Multinode_Inputs.critical_load_fraction[NodeList[i]] * Multinode_Inputs.load_profiles_for_outage_sim_if_using_the_fraction_method[NodeList[i]]
+                critical_loads_kw[NodeList[i]] = Multinode_Inputs.critical_load_fraction[NodeList[i]] * Multinode_Inputs.load_profiles_for_resilience_sim_if_using_the_critical_load_fraction_method[NodeList[i]]
             else
                 critical_loads_kw[NodeList[i]] = zeros(8760*Multinode_Inputs.time_steps_per_hour)
             end
@@ -783,53 +790,53 @@ return DataDictionaryForEachNode
 end
 
 
-function PrepareInputsForOutageSimulator(Multinode_Inputs, OutageLength_TimeSteps_Input, NumberOfOutagesToTest)
+function PrepareInputsForresilienceSimulator(Multinode_Inputs, resilienceLength_TimeSteps_Input, NumberOfresiliencesToTest)
     randomly_ordered_timesteps = RandomlyOrderedTimesteps() 
     if Multinode_Inputs.time_steps_per_hour == 1
-        outage_start_timesteps = randomly_ordered_timesteps["8760"]
+        resilience_start_timesteps = randomly_ordered_timesteps["8760"]
     elseif Multinode_Inputs.time_steps_per_hour == 2
-        outage_start_timesteps = randomly_ordered_timesteps["17540"]
+        resilience_start_timesteps = randomly_ordered_timesteps["17540"]
     elseif Multinode_Inputs.time_steps_per_hour == 4
-        outage_start_timesteps = randomly_ordered_timesteps["35040"]
+        resilience_start_timesteps = randomly_ordered_timesteps["35040"]
     else
-        throw(@error("The defined time steps per hour are currently not compatible with the outage simulator"))
+        throw(@error("The defined time steps per hour are currently not compatible with the resilience simulator"))
     end
     
     NumberOfTimeSteps = Multinode_Inputs.time_steps_per_hour * 8760
-    RunNumber_limit = NumberOfTimeSteps - (OutageLength_TimeSteps_Input+1) 
-    outage_start_timesteps_filtered = outage_start_timesteps[outage_start_timesteps .< RunNumber_limit]
-    RunNumber_limit = length(outage_start_timesteps_filtered) # The number of start time steps that are available to test
+    RunNumber_limit = NumberOfTimeSteps - (resilienceLength_TimeSteps_Input+1) 
+    resilience_start_timesteps_filtered = resilience_start_timesteps[resilience_start_timesteps .< RunNumber_limit]
+    RunNumber_limit = length(resilience_start_timesteps_filtered) # The number of start time steps that are available to test
 
-    if RunNumber_limit < NumberOfOutagesToTest
-        @warn "The number of possible outages to test is less than the number of outages requested by the user. $(RunNumber_limit) will be evaluated instead of $(NumberOfOutagesToTest)."
+    if RunNumber_limit < NumberOfresiliencesToTest
+        @warn "The number of possible resiliences to test is less than the number of resiliences requested by the user. $(RunNumber_limit) will be evaluated instead of $(NumberOfresiliencesToTest)."
         RunNumber = RunNumber_limit
     else
-        RunNumber = NumberOfOutagesToTest
+        RunNumber = NumberOfresiliencesToTest
     end
 
-    outage_start_timesteps_checked = outage_start_timesteps_filtered[1:RunNumber]
+    resilience_start_timesteps_checked = resilience_start_timesteps_filtered[1:RunNumber]
  
     if Multinode_Inputs.model_type == "PowerModelsDistribution" 
-        OutageSimulator_LineFromSubstationToFacilityMeter = lowercase(Multinode_Inputs.substation_line) #substation_node*"-"*Multinode_Inputs.facilitymeter_node
+        resilienceSimulator_LineFromSubstationToFacilityMeter = lowercase(Multinode_Inputs.substation_line) #substation_node*"-"*Multinode_Inputs.facilitymeter_node
     end
 
-    return OutageSimulator_LineFromSubstationToFacilityMeter, RunNumber, outage_start_timesteps_checked
+    return resilienceSimulator_LineFromSubstationToFacilityMeter, RunNumber, resilience_start_timesteps_checked
 end
   
 
-function InterpretResult(TimeStepsNotSolved, TerminationStatus, SuccessfullySolved, Multinode_Inputs, x, i, m_outagesimulator, DataDictionaryForEachNode, OutageLength_TimeSteps_Input, TimeStamp, TotalTimeSteps, NodeList)
+function InterpretResult(TimeStepsNotSolved, TerminationStatus, SuccessfullySolved, Multinode_Inputs, x, i, m_resiliencesimulator, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, TimeStamp, TotalTimeSteps, NodeList)
     if TerminationStatus == "OPTIMAL"
         SuccessfullySolved = SuccessfullySolved + 1
-        outage_survival_result = 1 # a value of 1 indicates that the outage was survived
+        resilience_survival_result = 1 # a value of 1 indicates that the resilience was survived
         
-        # TODO: calculate the amount of generator fuel that remains, for example: RemainingFuel = value.(m_outagesimulator[Symbol("FuelLeft_3")]) + value.(m_outagesimulator[Symbol("FuelLeft_10")])
+        # TODO: calculate the amount of generator fuel that remains, for example: RemainingFuel = value.(m_resiliencesimulator[Symbol("FuelLeft_3")]) + value.(m_resiliencesimulator[Symbol("FuelLeft_10")])
                 
     else
         push!(TimeStepsNotSolved, i)
-        outage_survival_result = 0 # a value of 0 indicates that the outage was not survived
+        resilience_survival_result = 0 # a value of 0 indicates that the resilience was not survived
     end 
 
-    return outage_survival_result, SuccessfullySolved, TimeStepsNotSolved
+    return resilience_survival_result, SuccessfullySolved, TimeStepsNotSolved
 end
 
 
@@ -854,13 +861,13 @@ function PrepareOptimizer(pm, Multinode_Inputs)
 end
 
 
-function DisplayResultsSummary(SuccessfullySolved, RunNumber, OutageLength_TimeSteps_Input)
+function DisplayResultsSummary(SuccessfullySolved, RunNumber, resilienceLength_TimeSteps_Input)
     print("\n --- Summary of results ---")
-    PercentOfOutagesSurvived = 100*(SuccessfullySolved/RunNumber)
-    print("\n The length of outage tested is: "*string(OutageLength_TimeSteps_Input)*" time steps")
-    print("\n The number of outages survived is: "*string(SuccessfullySolved)*"  of  "*string(RunNumber)*" runs")
-    print("\n Percent of outages survived: "*string(round(PercentOfOutagesSurvived, digits = 2))*" % \n")
-    return PercentOfOutagesSurvived
+    PercentOfresiliencesSurvived = 100*(SuccessfullySolved/RunNumber)
+    print("\n The length of resilience tested is: "*string(resilienceLength_TimeSteps_Input)*" time steps")
+    print("\n The number of resiliences survived is: "*string(SuccessfullySolved)*"  of  "*string(RunNumber)*" runs")
+    print("\n Percent of resiliences survived: "*string(round(PercentOfresiliencesSurvived, digits = 2))*" % \n")
+    return PercentOfresiliencesSurvived
 end
 
 
@@ -885,7 +892,7 @@ end
 
 
 function CreateRandomVectorOrder(filepath, vector1, vector2, vector3)
-    # This function saves a random ordering of vector data for the outage simulator
+    # This function saves a random ordering of vector data for the resilience simulator
         #=
         # Use this code to create inputs into the function:
         vector_8760_ordered = collect(1:8760)
