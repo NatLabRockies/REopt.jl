@@ -230,8 +230,7 @@ function PrepareElectricLoads(Multinode_Inputs)
     end
     
     # If outages are defined in the optimization, set the loads to the critical loads during the outages
-    if Multinode_Inputs.model_outages_with_outages_vector
-        if Multinode_Inputs.outages_vector != []
+    if !isempty(Multinode_Inputs.outages_vector)
 
             for i in 1:length(Multinode_Inputs.REopt_inputs_list)
                 if sum(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"]) > 0 # only apply the critical load fraction if there is a load on the node
@@ -261,8 +260,7 @@ function PrepareElectricLoads(Multinode_Inputs)
                     end
                 end
             end
-        end
-    end     
+    end
 end
 
 
@@ -664,7 +662,6 @@ function SetTechSizesForBAU(Multinode_Settings)
         end
     end
     
-    Multinode_Settings_No_Techs["model_outages_with_outages_vector"] = false
     Multinode_Settings_No_Techs["outages_vector"] = []
     Multinode_Settings_No_Techs["run_resilience_simulator"] = false
     Multinode_Settings_No_Techs["model_line_upgrades"] = false
@@ -2307,12 +2304,10 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
     end 
     
     # Apply a grid outage to the model
-    if Multinode_Inputs.model_outages_with_outages_vector
-        if Multinode_Inputs.outages_vector != []
-            print("\n Applying a grid outages on the following timesteps: ")
-            print(Multinode_Inputs.model_outages_with_outages_vector)
-            RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, Multinode_Inputs.outages_vector, LineInfo, data_eng; Grid_Outage=true, OutageSimulator = OutageSimulator, OutageLength_Timesteps = OutageLength_Timesteps, phases_for_each_line=phases_for_each_line)
-        end    
+    if !isempty(Multinode_Inputs.outages_vector)
+        print("\n Applying a grid outages on the following timesteps: ")
+        print(Multinode_Inputs.outages_vector)
+        RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, Multinode_Inputs.outages_vector, LineInfo, data_eng; Grid_Outage=true, OutageSimulator = OutageSimulator, OutageLength_Timesteps = OutageLength_Timesteps, phases_for_each_line=phases_for_each_line)
     end
     
     # Open switches if defined by the user
@@ -2826,7 +2821,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
 
         # Checking that critical loads are defined, if running a resilience model and/or the outage simulator
-        if Multinode_Inputs.run_resilience_simulator || Multinode_Inputs.model_outages_with_outages_vector
+        if Multinode_Inputs.run_resilience_simulator || !isempty(Multinode_Inputs.outages_vector)
 
             if Multinode_Inputs.critical_load_method == "Fraction"
                 if string(p.s.site.node) ∉ keys(Multinode_Inputs.critical_load_fraction)
@@ -2892,7 +2887,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
     end
 
-    if Multinode_Inputs.model_outages_with_outages_vector && !isempty(Multinode_Inputs.outages_vector)
+    if !isempty(Multinode_Inputs.outages_vector)
         TotalNumberOfTimeSteps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
         if minimum(Multinode_Inputs.outages_vector) < 1 || maximum(Multinode_Inputs.outages_vector) > TotalNumberOfTimeSteps
             throw(@error("In the Multinode_Inputs dictionary, the time steps in the outages_vector must be between 1 and the total number of time steps, which is $(TotalNumberOfTimeSteps)"))
@@ -2943,7 +2938,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     # Currently the simple powerflow model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps
     if Multinode_Inputs.number_of_phases != 1
-        if Multinode_Inputs.model_outages_with_outages_vector == true
+        if !isempty(Multinode_Inputs.outages_vector)
             for timestep in Multinode_Inputs.outages_vector
                 if !(timestep in Multinode_Inputs.PMD_time_steps)
                     throw(@error("For multi-phase systems, all outages must be modeled during times steps modeled with PowerModelsDistribution (PMD)."))

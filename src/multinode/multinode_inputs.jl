@@ -35,7 +35,6 @@
     transformer_upgrade_options::Dict=Dict(), # Each option is a dictionary with the keys "transformers" (the names of the transformers in the dss file that can be upgraded), "max_power_kva" (the rating of the transformer), "number_of_phases" (1, 2, or 3; this must equal the number of phases of every transformer listed), and "cost_per_transformer". The transformer in the dss file is the existing transformer (at no cost) for each transformer that is listed in an option.
     switch_open_timesteps::Dict=Dict(),
     
-    model_outages_with_outages_vector::Bool=false,
     outages_vector::Array=[],
     run_resilience_simulator::Bool=false,
     allow_dropped_load::Bool=false,
@@ -79,7 +78,7 @@
     load_profiles_for_outage_sim_if_using_the_fraction_method::Array=[]
 
 The `grid_available_timesteps`, `grid_outage_timesteps`, and `battery_recharge_timesteps_after_grid_outage` fields of the struct are not inputs. They are derived from
-`model_outages_with_outages_vector`, `outages_vector`, and `battery_recharge_hours_after_grid_outage`.
+`outages_vector`, and `battery_recharge_hours_after_grid_outage`.
 """
 
 mutable struct MultinodeInputs <: AbstractMultinode
@@ -112,7 +111,6 @@ mutable struct MultinodeInputs <: AbstractMultinode
     model_transformer_upgrades
     transformer_upgrade_options
     switch_open_timesteps
-    model_outages_with_outages_vector
     outages_vector
     run_resilience_simulator
     allow_dropped_load
@@ -184,7 +182,6 @@ mutable struct MultinodeInputs <: AbstractMultinode
         model_transformer_upgrades::Bool=false,
         transformer_upgrade_options::Dict=Dict(),
         switch_open_timesteps::Dict=Dict(),
-        model_outages_with_outages_vector::Bool=false,
         outages_vector::Array=[],
         run_resilience_simulator::Bool=false,
         allow_dropped_load::Bool=false,
@@ -273,7 +270,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
 
     all_timesteps = collect(1:Int(8760 * time_steps_per_hour))
     
-    if model_outages_with_outages_vector
+    if !isempty(outages_vector)
         grid_outage_timesteps = sort(unique(intersect(all_timesteps, outages_vector)))
     else
         grid_outage_timesteps = Int[]
@@ -324,7 +321,6 @@ mutable struct MultinodeInputs <: AbstractMultinode
         model_transformer_upgrades,
         transformer_upgrade_options,
         switch_open_timesteps,
-        model_outages_with_outages_vector,
         outages_vector,
         run_resilience_simulator,
         allow_dropped_load,
