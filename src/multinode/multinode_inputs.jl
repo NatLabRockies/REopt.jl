@@ -13,7 +13,7 @@
     optimizer_tolerance::Float64=0.001, # Only works for Xpress, HiGHS, and Gurobi
     log_solver_output_to_console::Bool=true, # Log the output from the solver to the console
     PMD_time_steps::Any=collect(1:24), # By default, apply the PMD model to the first 24 timesteps of the model
-    apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD::Bool=true,
+    apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD::Bool=true,
     REopt_inputs_list::Array=[],
     
     number_of_phases::Real=1,
@@ -91,7 +91,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
     optimizer_tolerance
     log_solver_output_to_console
     PMD_time_steps
-    apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
     REopt_inputs_list
     number_of_phases
     bus_phase_voltage_lower_bound_per_unit
@@ -161,7 +161,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         optimizer_tolerance::Float64=0.001,
         log_solver_output_to_console::Bool=true,
         PMD_time_steps::Any=collect(1:24),
-        apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD::Bool=true,
+        apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD::Bool=true,
         REopt_inputs_list::Array=[],
         number_of_phases::Real=1,
         bus_phase_voltage_lower_bound_per_unit::Float64=0.95,
@@ -295,7 +295,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
         optimizer_tolerance,
         log_solver_output_to_console,
         PMD_time_steps,
-        apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD,
+        apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD,
         REopt_inputs_list,
         number_of_phases,
         bus_phase_voltage_lower_bound_per_unit,

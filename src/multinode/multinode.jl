@@ -124,18 +124,18 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             model_diagnostics_bus_voltage_violations = "N/A"
         end
      
-        if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+        if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
             GC.gc()
-            print("\n Processing the simple powerflow results")
-            simple_powerflow_model_results = process_simple_powerflow_results(Multinode_Inputs, pm.model, data_eng, connections, connections_upstream, connections_downstream)
-            all_line_powerflow_results = combine_PMD_and_simple_powerflow_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_powerflow_model_results)
-            print("\n Completed processing the simple powerflow results")
+            print("\n Processing the simple power balance results")
+            simple_power_balance_model_results = process_simple_power_balance_results(Multinode_Inputs, pm.model, data_eng, connections, connections_upstream, connections_downstream)
+            all_line_powerflow_results = combine_PMD_and_simple_power_balance_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_power_balance_model_results)
+            print("\n Completed processing the simple power balance results")
         else
-            simple_powerflow_model_results = "The simple powerflow model was not used"
-            all_line_powerflow_results = combine_PMD_and_simple_powerflow_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_powerflow_model_results)
+            simple_power_balance_model_results = "The simple power balance model was not used"
+            all_line_powerflow_results = combine_PMD_and_simple_power_balance_results(Multinode_Inputs, pm.model, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_power_balance_model_results)
         end
         print("\n Compiling all the results")
-        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, resilience_results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, resilience_simulator_time = resilience_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_powerflow_model_results=simple_powerflow_model_results, data_eng = data_eng)
+        system_results, DataFrames_of_Results = REopt.Results_Compilation(pm.model, REopt_Results, PMD_Results, resilience_results, Multinode_Inputs, DataFrame_PMD_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, StartTime_EntireModel; bau_model = model_BAU, system_results_BAU = system_results_BAU, resilience_simulator_time = resilience_simulator_time_minutes, all_line_powerflow_results = all_line_powerflow_results, simple_power_balance_model_results=simple_power_balance_model_results, data_eng = data_eng)
         if line_upgrade_results isa DataFrame
             DataFrames_of_Results["Results_Line_Upgrade_Summary"] = line_upgrade_results
         end
@@ -171,7 +171,7 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
                                 ("Dictionary_LineFlow_Power_Series", all_line_powerflow_results), 
                                 ("PMD_results", PMD_Results),
                                 ("PMD_line_power_flow_results", PMD_Dictionary_LineFlow_Power_Series),
-                                ("simple_powerflow_model_line_power_flow_results", simple_powerflow_model_results),
+                                ("simple_power_balance_model_line_power_flow_results", simple_power_balance_model_results),
                                 ("PMD_data_eng", data_eng),
                                 ("REopt_results", REopt_Results),
                                 ("REopt_results_BAU", REopt_Results_BAU),
@@ -481,7 +481,7 @@ end
 
 
 function TransformerLineName(transformer)
-    # The name of the line that represents the transformer in the simple powerflow model
+    # The name of the line that represents the transformer in the simple power balance model
     return "xfmr_line_"*string(transformer["bus"][1])*"_"*string(transformer["bus"][2])
 end
 
@@ -542,7 +542,7 @@ function model_transformer_upgrades(pm, Multinode_Inputs, data_eng)
     # Function for modeling transformer upgrades. Each upgradable transformer is either the existing transformer or one of the upgrade options. The real power limit of each phase of the transformer is
     # the rating (max_power_kva) divided by the number of phases of the transformer (with a power factor of 1, as in the transformer limits that are applied without upgrades). 
     # The expression for the limit of each phase is saved in pm.model[:TransformerUpgradeRatingKwPerPhase] (with the lowercase names of the transformers as the keys), and the limits are applied in 
-    # AddTransformerPowerLimitsToPMDTimesteps (for the PMD time steps) and AddSimplePowerFlowConstraintsToNonPMDTimesteps (for the simple powerflow time steps).
+    # AddTransformerPowerLimitsToPMDTimesteps (for the PMD time steps) and AddSimplePowerBalanceConstraintsToNonPMDTimesteps (for the simple power balance time steps).
 
     transformers_for_upgrades = create_list_of_upgradable_transformers(Multinode_Inputs)
 
@@ -1278,7 +1278,7 @@ end
 
 
 function add_transformer_lines_to_the_dictionary(data_eng, lines, phases_for_each_line)
-    # Represent transformers as lines because voltage is not modeled in the simple powerflow representation without PMD
+    # Represent transformers as lines because voltage is not modeled in the simple power balance representation without PMD
 
     transformers = collect(keys(get(data_eng, "transformer", Dict()))) # The network might not have any transformers
     transformer_busses = Dict()
@@ -1293,7 +1293,7 @@ function add_transformer_lines_to_the_dictionary(data_eng, lines, phases_for_eac
             print("\n Not adding $(transformer_line) to the lines vector because it already exists. This is likely due to a multiple single phase transformers (or voltage regulators) connecting the same busses. The total power rating for these may need to be added together in the model inputs.")
         end
 
-        # Remove the 4 connection (the neutral I think) for the purposes of this simple powerflow equation. Note: filter (not filter!) is used so that the transformer connections in data_eng are not modified
+        # Remove the 4 connection (the neutral I think) for the purposes of this simple power balance equation. Note: filter (not filter!) is used so that the transformer connections in data_eng are not modified
         transformer_phases = filter(x -> x != 4, data_eng["transformer"][transformer_name]["connections"][1])
 
         # Add the phases for the transformer line to dictionary:
@@ -1415,7 +1415,7 @@ function CreateDictionaryOfNodeConnections(Multinode_Inputs, data_eng)
     # shortcuts that don't exist on any individual phase). Such lines end up in
     # both endpoints' downstream lists and zero upstream lists, which makes
     # their dvPline a free degree of freedom and breaks power balance on
-    # simple-PF timesteps. Re-orient each such line so it appears in exactly
+    # simple power balance timesteps. Re-orient each such line so it appears in exactly
     # one bus's upstream list and one bus's downstream list (closer-to-source
     # bus becomes the "from" end).
     for ln in all_lines_including_transformers_converted_to_lines
@@ -1666,8 +1666,8 @@ function AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Mul
 end
 
 
-function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, REopt_nodes, data_eng; phases_for_each_line=nothing, phases_for_each_bus=nothing, node_phase_power=Dict{String, Any}())
-    print("\n Adding Simple Powerflow Constraints to Non-PMD Timesteps: This can take a few minutes for very large models")
+function AddSimplePowerBalanceConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, REopt_nodes, data_eng; phases_for_each_line=nothing, phases_for_each_bus=nothing, node_phase_power=Dict{String, Any}())
+    print("\n Adding Simple Power Balance Constraints to Non-PMD Timesteps: This can take a few minutes for very large models")
     
     time_steps_without_PMD = setdiff(REoptTimeSteps, Multinode_Inputs.PMD_time_steps)
     indeces = collect(1:length(time_steps_without_PMD))
@@ -1678,7 +1678,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
 
     if Multinode_Inputs.display_information_during_modeling_run
         print("\n")
-        print("\n Connectivity information used in the simple power flow model:")
+        print("\n Connectivity information used in the simple power balance model:")
         print("\n The connections are: ")
         print(connections)
         print("\n\n The upstream connections are: ")
@@ -1700,7 +1700,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     end
     
     # Create a dictionary such that, for instance, phases_for_each_line["line_name"] = [1,2,3] for three phase, or [3] for single phase on phase #3, or [2,3] for two phase
-    print("\n Generating dvP variable for busses (this may take a few minutes for large models using the simple powerflow constraints)")
+    print("\n Generating dvP variable for busses (this may take a few minutes for large models using the simple power balance constraints)")
     
     if phases_for_each_bus === nothing
         phases_for_each_bus = create_dictionary_of_phases_for_each_bus(data_eng)
@@ -1709,7 +1709,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     @variable(m, dvP[bus in all_busses, phase in phases, t in indeces; phase in phases_for_each_bus[bus]] >= -1000000 )
     #@variable(m, Q[REopt_nodes] >= -10000000)
     
-    print("\n Generating dvP variable for lines (this may take a few minutes for large models using the simple powerflow constraints)")
+    print("\n Generating dvP variable for lines (this may take a few minutes for large models using the simple power balance constraints)")
     if phases_for_each_line === nothing
         phases_for_each_line = create_dictionary_of_phases_for_each_line(data_eng)
     end
@@ -1749,7 +1749,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
         end
         transformer_lines_with_violations = sort(collect(keys(transformer_line_ratings)))
         if !isempty(transformer_lines_with_violations)
-            @variable(m, dvTransformerPowerViolationSimplePF[line in transformer_lines_with_violations, t in indeces], lower_bound = 0, 
+            @variable(m, dvTransformerPowerViolationSimplePowerBalance[line in transformer_lines_with_violations, t in indeces], lower_bound = 0, 
                          upper_bound = transformer_line_ratings[line] * Multinode_Inputs.transformer_power_variation_allowance_fraction)
             for line in transformer_lines_with_violations
                 m[:TransformerPowerRatedKw][line] = transformer_line_ratings[line]
@@ -1760,10 +1760,10 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     function add_transformer_line_limits(line)
         # This function was generated with the assistance of AI.
         if haskey(transformer_line_ratings, line)
-            @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] <= transformer_limit_kw(line, phase) + m[:dvTransformerPowerViolationSimplePF][line, t])
-            @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -transformer_limit_kw(line, phase) - m[:dvTransformerPowerViolationSimplePF][line, t])
+            @constraint(m, [t in indeces, phase in phases_for_each_line[line]],             m[:dvPline][line, phase, t] <= transformer_limit_kw(line, phase) + m[:dvTransformerPowerViolationSimplePowerBalance][line, t])
+                        @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -transformer_limit_kw(line, phase) - m[:dvTransformerPowerViolationSimplePowerBalance][line, t])
             for t in indeces
-                add_to_expression!(m[:TransformerPowerViolationCost], Multinode_Inputs.cost_per_transformer_power_violation, m[:dvTransformerPowerViolationSimplePF][line, t])
+                            add_to_expression!(m[:TransformerPowerViolationCost], Multinode_Inputs.cost_per_transformer_power_violation, m[:dvTransformerPowerViolationSimplePowerBalance][line, t])
             end
         else
             @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] <= transformer_limit_kw(line, phase))
@@ -1773,7 +1773,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     
     # Add constraints for maximum power through each line. The power flow variables are per phase, so the limit for each phase of a line is the current rating of the line multiplied by the line-to-neutral voltage (LineInfo[line]["maximum_power_kw"] is also the limit for each phase)
     if Multinode_Inputs.model_line_upgrades
-        print("Adding simple powerflow constraints to allow for line upgrades")
+        print("Adding simple power balance constraints to allow for line upgrades")
         line_upgrade_options_each_line = CreateDictionaryOfLineUpgradeOptions(Multinode_Inputs, ExistingLineAmpsFromDataEng(data_eng, Multinode_Inputs))
         for line in lines
 
@@ -1811,7 +1811,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
             lines_with_flow_violations = sort([line for line in lines if !(line in keys(transformer_busses)) && haskey(LineInfo, line) && isfinite(LineInfo[line]["rated_power_kw"])])
             allowed_fraction = Multinode_Inputs.allowed_line_flow_fraction_increase
             if !isempty(lines_with_flow_violations)
-                @variable(m, dvLineFlowViolationSimplePF[line in lines_with_flow_violations, t in indeces], lower_bound = 0, upper_bound = LineInfo[line]["rated_power_kw"] * allowed_fraction)
+                @variable(m, dvLineFlowViolationSimplePowerBalance[line in lines_with_flow_violations, t in indeces], lower_bound = 0, upper_bound = LineInfo[line]["rated_power_kw"] * allowed_fraction)
             end
         end
 
@@ -1826,10 +1826,10 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
             elseif line in lines_with_flow_violations
                 # This elseif statement was generated with the assistance of AI.
                 rated_power = LineInfo[line]["rated_power_kw"]
-                @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] <= rated_power + m[:dvLineFlowViolationSimplePF][line, t])
-                @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -rated_power - m[:dvLineFlowViolationSimplePF][line, t])
+                @constraint(m, [t in indeces, phase in phases_for_each_line[line]],                 m[:dvPline][line, phase, t] <= rated_power + m[:dvLineFlowViolationSimplePowerBalance][line, t])
+                                @constraint(m, [t in indeces, phase in phases_for_each_line[line]], m[:dvPline][line, phase, t] >= -rated_power - m[:dvLineFlowViolationSimplePowerBalance][line, t])
                 for t in indeces
-                    add_to_expression!(m[:LineFlowViolationCost], Multinode_Inputs.line_flow_violation_cost, m[:dvLineFlowViolationSimplePF][line, t])
+                                    add_to_expression!(m[:LineFlowViolationCost], Multinode_Inputs.line_flow_violation_cost, m[:dvLineFlowViolationSimplePowerBalance][line, t])
                 end
             else
                 if LineInfo[line]["maximum_power_kw"] == Inf
@@ -1869,14 +1869,14 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
     end
     # ----- End of section of code that was generated with the assistance of AI
 
-    # Link this simple powerflow model to the REopt nodes
-    Multinode_Inputs.display_information_during_modeling_run ? print("\n Information about connecting the REopt nodes to the simple powerflow model") : nothing
+    # Link this simple power balance model to the REopt nodes
+    Multinode_Inputs.display_information_during_modeling_run ? print("\n Information about connecting the REopt nodes to the simple power balance model") : nothing
     for (index, t) in enumerate(time_steps_without_PMD)
         counter = counter + 1
         for node in REopt_nodes  # only link the REopt nodes to PMD busses
             if string(node) != Multinode_Inputs.substation_node
                 if counter in [1,2] # print information only for the first two timesteps
-                    Multinode_Inputs.display_information_during_modeling_run ? print("\n Connecting REopt node $(node) to the simple powerflow model") : nothing
+                    Multinode_Inputs.display_information_during_modeling_run ? print("\n Connecting REopt node $(node) to the simple power balance model") : nothing
                 end
                 node_phases = REopt_node_phases[string(node)]
                 node_uses_unbalanced_phases = haskey(node_phase_power, string(node))
@@ -1903,7 +1903,7 @@ function AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptI
             else
                 # I don't think this is necessary because the substation node isn't part of REopt nodes
                 #if counter < 3
-                #    print("\n ****** Not connecting simple powerflow model to REopt for node $(node), which is the substation node")
+                #    print("\n ****** Not connecting simple power balance model to REopt for node $(node), which is the substation node")
                 #end
             end
         end
@@ -2119,9 +2119,9 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
     REoptTimeSteps = collect(1:(Multinode_Inputs.time_steps_per_hour * 8760))
 
     # For the nodes that use the "unbalanced" phase_balancing_approach_for_multiphase_node_export, allocate the node's power to its phases. The phase powers are needed at the PMD time steps, 
-    # and at the other time steps if the simple powerflow model is used
-    use_simple_powerflow = Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD && (ResilienceSimulator == false)
-    time_steps_for_phase_power = use_simple_powerflow ? REoptTimeSteps : Multinode_Inputs.PMD_time_steps
+    # and at the other time steps if the simple power balance model is used
+    use_simple_power_balance = Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD && (ResilienceSimulator == false)
+    time_steps_for_phase_power = use_simple_power_balance ? REoptTimeSteps : Multinode_Inputs.PMD_time_steps
     node_phase_power = CreateUnbalancedPhasePowerForNodes(m, Multinode_Inputs, REoptInputs_Combined, REopt_nodes, time_steps_for_phase_power)
 
     REopt_gen_ind_e, load_phase_dictionary, gen_ind_e_to_REopt_node = LinkREoptAndPMD(pm, m, data_math_mn, Multinode_Inputs, REopt_nodes, REoptInputs_Combined; gen_name2ind=gen_name2ind, load_phase_dictionary=load_phase_dictionary, gen_ind_e_to_REopt_node=gen_ind_e_to_REopt_node, node_phase_power=node_phase_power)
@@ -2147,7 +2147,7 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
     
     line_upgrade_options_each_line = "N/A"
     
-    # Only allow for upgrades and add simple power flow constraints if not running the outage simulator
+    # Only allow for upgrades and add simple power balance constraints if not running the resilience simulator
 
     if allow_upgrades == true
         if Multinode_Inputs.model_line_upgrades == true
@@ -2155,9 +2155,9 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
         end
     end
         
-    if use_simple_powerflow
-        # Don't apply these constraints if the outage simulator is being used because the outage simulator applies PMD constraints to all time steps
-        connections, connections_upstream, connections_downstream = AddSimplePowerFlowConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, REopt_nodes, data_eng; phases_for_each_line=phases_for_each_line, phases_for_each_bus=phases_for_each_bus, node_phase_power=node_phase_power)
+    if use_simple_power_balance
+        # Don't apply these constraints if the resilience simulator is being used because the resilience simulator applies PMD constraints to all time steps
+        connections, connections_upstream, connections_downstream = AddSimplePowerBalanceConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, REopt_nodes, data_eng; phases_for_each_line=phases_for_each_line, phases_for_each_bus=phases_for_each_bus, node_phase_power=node_phase_power)
     else
         connections = "N/A"
         connections_upstream = "N/A" 
@@ -2340,7 +2340,7 @@ function LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptIn
         gen_name2ind, load_phase_dictionary, gen_ind_e_to_REopt_node = generate_PMD_information(Multinode_Inputs, REopt_nodes, REoptInputs_Combined, data_math_mn)
     end
 
-    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
         time_steps_without_PMD = setdiff(REoptTimeSteps, Multinode_Inputs.PMD_time_steps)
     else
         time_steps_without_PMD = 0
@@ -2350,9 +2350,9 @@ function LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptIn
         phases_for_each_line = create_dictionary_of_phases_for_each_line(data_eng)
     end
 
-    # Precompute O(1) lookups for PMD timestep index and simple-PF timestep index
+    # Precompute O(1) lookups for PMD timestep index and simple power balance timestep index
     pmd_index_of = Dict(t => i for (i, t) in enumerate(PMDTimeSteps_InREoptTimes))
-    simple_pf_index_of = isa(time_steps_without_PMD, AbstractVector) ?
+    simple_pb_index_of = isa(time_steps_without_PMD, AbstractVector) ?
         Dict(t => i for (i, t) in enumerate(time_steps_without_PMD)) :
         Dict{Int,Int}()
 
@@ -2398,12 +2398,12 @@ function LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptIn
 
                         @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(p_fr))
                     
-                    elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD      
-                        simple_powerflow_timestep = simple_pf_index_of[timestep]
-                        @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_powerflow_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
+                    elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD      
+                        simple_power_balance_timestep = simple_pb_index_of[timestep]
+                        @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_power_balance_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
                         
                     else
-                        # Instead of using the line flow from PMD or the simple powerflow model, consider the total system inflow/outflow to be based on a lumped-element model, which sums all power inflows and outflows for each node
+                        # Instead of using the line flow from PMD or the simple power balance model, consider the total system inflow/outflow to be based on a lumped-element model, which sums all power inflows and outflows for each node
                         @constraint(m, m[:dvSubstationPowerFlow][timestep] ==
                             (-sum(m[Symbol("TotalExport_"*string(node))][timestep] for node in REopt_nodes) + 
                             sum(TotalGridPurchaseAtNode(m, node, timestep) for node in REopt_nodes)))
@@ -2440,16 +2440,16 @@ function LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptIn
                         @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(p_fr)) 
                         @constraint(m, m[:dvSubstationPowerFlow][timestep] >= 0) 
                     
-                    elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
-                        simple_powerflow_timestep = simple_pf_index_of[timestep]
+                    elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+                        simple_power_balance_timestep = simple_pb_index_of[timestep]
                         
-                        @constraint(m, sum(m[Symbol("dvGridPurchase_"*p.s.settings.facilitymeter_node)][timestep, tier] for tier in 1:p.s.electric_tariff.n_energy_tiers) == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_powerflow_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
+                        @constraint(m, sum(m[Symbol("dvGridPurchase_"*p.s.settings.facilitymeter_node)][timestep, tier] for tier in 1:p.s.electric_tariff.n_energy_tiers) == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_power_balance_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
                         
-                        @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_powerflow_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
+                        @constraint(m, m[:dvSubstationPowerFlow][timestep] == sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, simple_power_balance_timestep] for phase in phases_for_each_line[lowercase(Multinode_Inputs.substation_line)]))
                         @constraint(m, m[:dvSubstationPowerFlow][timestep] >= 0) 
                         
                     else
-                        # Instead of using the line flow from PMD or simple powerflow model, consider the total system inflow/outflow to be based on a lumped-element model, which sums all power inflows and outflows for each node
+                        # Instead of using the line flow from PMD or simple power balance model, consider the total system inflow/outflow to be based on a lumped-element model, which sums all power inflows and outflows for each node
                         @constraint(m,
                             (sum(m[Symbol("TotalExport_"*string(node))][timestep] for node in REopt_nodes)  - 
                             sum(TotalGridPurchaseAtNode(m, node, timestep) for node in REopt_nodes)) == 
@@ -2680,15 +2680,15 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
         phases_for_each_line = create_dictionary_of_phases_for_each_line(data_eng)
     end
     
-    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD    
+    if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD    
         time_steps_without_PMD = setdiff(REoptTimeSteps, Multinode_Inputs.PMD_time_steps)
     else
         time_steps_without_PMD = 0
     end
 
-    # Precompute O(1) lookups for PMD timestep index and simple-PF timestep index
+    # Precompute O(1) lookups for PMD timestep index and simple power balance timestep index
     pmd_index_of = Dict(t => i for (i, t) in enumerate(PMDTimeSteps_InREoptTimes))
-    simple_pf_index_of = isa(time_steps_without_PMD, AbstractVector) ?
+    simple_pb_index_of = isa(time_steps_without_PMD, AbstractVector) ?
         Dict(t => i for (i, t) in enumerate(time_steps_without_PMD)) :
         Dict{Int,Int}()
 
@@ -2705,9 +2705,9 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
                 q_fr = [PowerModelsDistribution.var(pm, PMD_time_step, :q, f_idx)[c] for c in f_connections]
                 q_to = [PowerModelsDistribution.var(pm, PMD_time_step, :q, t_idx)[c] for c in t_connections]
             end
-        elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
-            # redefine the timestep variable to be correlated with the timestep variable in the simple powerflow model
-            timestep_for_simple_powerflow_model = simple_pf_index_of[timestep]
+        elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+            # redefine the timestep variable to be correlated with the timestep variable in the simple power balance model
+            timestep_for_simple_power_balance_model = simple_pb_index_of[timestep]
         end
 
         if Prevent_Export == true
@@ -2717,9 +2717,9 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
                 if Multinode_Inputs.model_subtype != "NFAUPowerModel"
                     JuMP.@constraint(m, [k in eachindex(q_fr)], q_fr[k] >= -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar) # no restrictions on reactive power
                 end
-            elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+            elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
                 for phase in phases_for_each_line[line]
-                    @constraint(m, m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_powerflow_model] .>= 0)
+                    @constraint(m, m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_power_balance_model] .>= 0)
                 end
             else
                 @constraint(m, sum(m[Symbol("dvProductionToGrid_"*Multinode_Inputs.facilitymeter_node)]["PV", u, timestep] for u in FacilityMeterNode_REoptInputs.export_bins_by_tech["PV"]) == 0)
@@ -2733,8 +2733,8 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
                 if Multinode_Inputs.model_subtype != "NFAUPowerModel"
                     JuMP.@constraint(m, [k in eachindex(q_fr)], q_fr[k] >= -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)
                 end
-            elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
-                @constraint(m, sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_powerflow_model] for phase in phases_for_each_line[line]) >= -Substation_Export_Limit)
+            elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+                @constraint(m, sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_power_balance_model] for phase in phases_for_each_line[line]) >= -Substation_Export_Limit)
             else
                 @constraint(m, sum(m[Symbol("dvProductionToGrid_"*Multinode_Inputs.facilitymeter_node)]["PV", u, timestep] for u in FacilityMeterNode_REoptInputs.export_bins_by_tech["PV"]) <= Substation_Export_Limit)
             end
@@ -2746,8 +2746,8 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
                 if Multinode_Inputs.model_subtype != "NFAUPowerModel"
                     JuMP.@constraint(m, [k in eachindex(q_fr)], q_fr[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar)
                 end
-            elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
-                @constraint(m, sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_powerflow_model] for phase in phases_for_each_line[line]) <= Substation_Import_Limit)
+            elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+                @constraint(m, sum(m[:dvPline][lowercase(Multinode_Inputs.substation_line), phase, timestep_for_simple_power_balance_model] for phase in phases_for_each_line[line]) <= Substation_Import_Limit)
             else
                 @constraint(m, sum(m[Symbol("dvGridPurchase_"*Multinode_Inputs.facilitymeter_node)][timestep, tier] for tier in 1:FacilityMeterNode_REoptInputs.s.electric_tariff.n_energy_tiers) <= Substation_Import_Limit)
             end
@@ -2768,15 +2768,15 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
                         JuMP.@constraint(m, [k in eachindex(q_to)], -Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar <= q_to[k] <= Multinode_Inputs.external_reactive_power_support_per_phase_maximum_kvar) # no restrictions on reactive power
                     end
                 end
-            elseif Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+            elseif Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
                 for phase in phases_for_each_line[line]
-                    @constraint(m, m[:dvPline][line, phase, timestep_for_simple_powerflow_model] .== 0)
+                    @constraint(m, m[:dvPline][line, phase, timestep_for_simple_power_balance_model] .== 0)
                 end               
             elseif Switches_Open==false
                 @constraint(m, sum(m[Symbol("dvGridPurchase_"*Multinode_Inputs.facilitymeter_node)][timestep, tier] for tier in 1:FacilityMeterNode_REoptInputs.s.electric_tariff.n_energy_tiers) == 0)
                 @constraint(m, sum(m[Symbol("dvProductionToGrid_"*Multinode_Inputs.facilitymeter_node)]["PV", u, timestep] for u in FacilityMeterNode_REoptInputs.export_bins_by_tech["PV"]) == 0)
-            else # The switches are open (Switches_Open == true) during a time step that is not modeled with PMD or the simple powerflow model
-                @warn "The switches were defined as open during a time period when the PMD model and simple powerflow model are not applied"
+            else # The switches are open (Switches_Open == true) during a time step that is             not modeled with PMD or the simple power balance model
+                            @warn "The switches were defined as open during a time period when the PMD model and simple power balance model are not applied"
             end
         end
     end
@@ -2954,7 +2954,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
     end
 
-    # Currently the simple powerflow model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps
+    # Currently the simple power balance model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps
     if Multinode_Inputs.number_of_phases != 1
         for timestep in GridOutageTimeStepsFromResilienceScenarios(Multinode_Inputs.resilience_scenarios)
             if !(timestep in Multinode_Inputs.PMD_time_steps)

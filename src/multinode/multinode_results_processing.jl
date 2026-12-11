@@ -256,7 +256,7 @@ function Process_Transformer_Upgrades(m, transformer_upgrade_options_each_transf
 end
 
 
-function Results_Compilation(model, results, PMD_Results, Resilience_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_powerflow_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", resilience_simulator_time = "", data_eng = "")
+function Results_Compilation(model, results, PMD_Results, Resilience_Results, Multinode_Inputs, DataFrame_LineFlow_Summary, PMD_Dictionary_LineFlow_Power_Series, TimeStamp, start_time_entire_model; all_line_powerflow_results="", simple_power_balance_model_results="", bau_model = "", system_results_BAU = "", line_upgrade_results = "", transformer_upgrade_results = "", resilience_simulator_time = "", data_eng = "")
       
     @info "Compiling the results"
 
@@ -514,13 +514,13 @@ function Results_Compilation(model, results, PMD_Results, Resilience_Results, Mu
             push!(DataLabels,"  From PMD: Average power flow on substation line, Reactive Power kVAR")
             push!(Data, PMD_AveragePowerOnsubstation_line_ReactivePower)
             
-            if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
-                push!(DataLabels,"  From Simple Powerflow Model: Maximum power flow on substation line, Active Power kW")
-                push!(Data, round(maximum(simple_powerflow_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0) )
-                push!(DataLabels,"  From Simple Powerflow Model: Minimum power flow on substation line, Active Power kW")
-                push!(Data, round(minimum(simple_powerflow_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0))
-                push!(DataLabels,"  From Simple Powerflow Model: Average power flow on substation line, Active Power kW")
-                push!(Data, round(mean(simple_powerflow_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0))
+            if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+                push!(DataLabels,"  From Simple Power Balance Model: Maximum power flow on substation line, Active Power kW")
+                push!(Data, round(maximum(simple_power_balance_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0) )
+                push!(DataLabels,"  From Simple Power Balance Model: Minimum power flow on substation line, Active Power kW")
+                push!(Data, round(minimum(simple_power_balance_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0))
+                push!(DataLabels,"  From Simple Power Balance Model: Average power flow on substation line, Active Power kW")
+                push!(Data, round(mean(simple_power_balance_model_results["lines"][lowercase(LineFromSubstationToFacilityMeter)]["line_power_flow_series"]),digits=0))
             end
 
             # Add the multinode resilience simulator results to the dataframe (the results are organized by resilience scenario, and then by the length of the resilience event)
@@ -758,17 +758,17 @@ function UnbalancedNodePhaseSummary(model, Multinode_Inputs)
 end
 
 
-function combine_PMD_and_simple_powerflow_results(Multinode_Inputs, m, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_powerflow_model_results)
-    # This function combines the powerflow results from the PMD model and the simple powerflow model
+function combine_PMD_and_simple_power_balance_results(Multinode_Inputs, m, data_eng, PMD_Dictionary_LineFlow_Power_Series, simple_power_balance_model_results)
+    # This function combines the powerflow results from the PMD model and the simple power balance model
     phases_for_each_line =  create_dictionary_of_phases_for_each_line(data_eng) 
-    simplified_powerflow_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD = determine_timestep_information(Multinode_Inputs, m, data_eng, phases_for_each_line)
+    simplified_power_balance_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD = determine_timestep_information(Multinode_Inputs, m, data_eng, phases_for_each_line)
 
     lines = collect(keys(data_eng["line"]))
     n_timesteps_total = Int(Multinode_Inputs.time_steps_per_hour * 8760)
-    use_simple_pf = Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    use_simple_pb = Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
 
     pmd_index_of = Dict(t => i for (i, t) in enumerate(time_steps_with_PMD))
-    simple_pf_index_of = use_simple_pf ?
+    simple_pb_index_of = use_simple_pb ?
         Dict(t => i for (i, t) in enumerate(time_steps_without_PMD)) :
         Dict{Int,Int}()
 
@@ -795,7 +795,7 @@ function combine_PMD_and_simple_powerflow_results(Multinode_Inputs, m, data_eng,
         has_q1 = length(line_pmd["Phase1_ReactiveLineFlow"]) > 0
         has_q2 = length(line_pmd["Phase2_ReactiveLineFlow"]) > 0
         has_q3 = length(line_pmd["Phase3_ReactiveLineFlow"]) > 0
-        simple_line = use_simple_pf ? simple_powerflow_model_results["lines"][line]["line_power_flow_series"] : nothing
+        simple_line = use_simple_pb ? simple_power_balance_model_results["lines"][line]["line_power_flow_series"] : nothing
 
         for timestep in 1:n_timesteps_total
 
@@ -814,19 +814,19 @@ function combine_PMD_and_simple_powerflow_results(Multinode_Inputs, m, data_eng,
 
                 power_flow_model_at_timesteps[timestep] = "PMD"
 
-            elseif haskey(simple_pf_index_of, timestep)
-                k = simple_pf_index_of[timestep]
+            elseif haskey(simple_pb_index_of, timestep)
+                k = simple_pb_index_of[timestep]
                 ActivePowerFlow_line_temp[timestep]   = simple_line[k]
-                ReactivePowerFlow_line_temp[timestep] = "No reactive power in the simple powerflow model"
+                ReactivePowerFlow_line_temp[timestep] = "No reactive power in the simple power balance model"
 
-                ActivePowerFlow_line_Phase1_temp[timestep]   = "To do: add individual phase reporting for the simple powerflow model"
-                ActivePowerFlow_line_Phase2_temp[timestep]   = "To do: add individual phase reporting for the simple powerflow model"
-                ActivePowerFlow_line_Phase3_temp[timestep]   = "To do: add individual phase reporting for the simple powerflow model"
-                ReactivePowerFlow_line_Phase1_temp[timestep] = "No reactive power in the simple powerflow model"
-                ReactivePowerFlow_line_Phase2_temp[timestep] = "No reactive power in the simple powerflow model"
-                ReactivePowerFlow_line_Phase3_temp[timestep] = "No reactive power in the simple powerflow model"
+                ActivePowerFlow_line_Phase1_temp[timestep]   = "To do: add individual phase reporting for the simple power balance model"
+                ActivePowerFlow_line_Phase2_temp[timestep]   = "To do: add individual phase reporting for the simple power balance model"
+                ActivePowerFlow_line_Phase3_temp[timestep]   = "To do: add individual phase reporting for the simple power balance model"
+                ReactivePowerFlow_line_Phase1_temp[timestep] = "No reactive power in the simple power balance model"
+                ReactivePowerFlow_line_Phase2_temp[timestep] = "No reactive power in the simple power balance model"
+                ReactivePowerFlow_line_Phase3_temp[timestep] = "No reactive power in the simple power balance model"
 
-                power_flow_model_at_timesteps[timestep] = "simplified_powerflow_model"
+                power_flow_model_at_timesteps[timestep] = "simple_power_balance_model"
             else
                 ActivePowerFlow_line_temp[timestep]   = "No powerflow model at this time step"
                 ReactivePowerFlow_line_temp[timestep] = "No powerflow model at this time step"
@@ -862,37 +862,37 @@ end
 
 function determine_timestep_information(Multinode_Inputs, m, data_eng, phases_for_each_line)
     
-    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
         line_to_use_to_collect_timesteps = collect(keys(data_eng["line"]))[1]
         phase_to_use_to_collect_timesteps = phases_for_each_line[line_to_use_to_collect_timesteps][1]
-        simplified_powerflow_model_timesteps = collect(1:length(value.(m[:dvPline][line_to_use_to_collect_timesteps, phase_to_use_to_collect_timesteps, :]))) # the phase 1 might not always work # pull the total number of timesteps from the first line in the simplified powerflow model
+        simplified_power_balance_model_timesteps = collect(1:length(value.(m[:dvPline][line_to_use_to_collect_timesteps, phase_to_use_to_collect_timesteps, :]))) # the phase 1 might not always work # pull the total number of timesteps from the first line in the simple power balance model
     else
-        simplified_powerflow_model_timesteps = "the simplified powerflow model was not used"
+        simplified_power_balance_model_timesteps = "the simple power balance model was not used"
     end
 
     REoptTimeSteps = collect(1:Int(8760* Multinode_Inputs.time_steps_per_hour))
     time_steps_without_PMD = setdiff(REoptTimeSteps, Multinode_Inputs.PMD_time_steps)
     time_steps_with_PMD = Multinode_Inputs.PMD_time_steps
 
-    return simplified_powerflow_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD
+    return simplified_power_balance_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD
 end
 
 
-function process_simple_powerflow_results(Multinode_Inputs, m, data_eng, connections, connections_upstream, connections_downstream)
-   # Process the results from the simple powerflow model, which is applied to the time steps that the PMD model isn't applied to
+function process_simple_power_balance_results(Multinode_Inputs, m, data_eng, connections, connections_upstream, connections_downstream)
+   # Process the results from the simple power balance model, which is applied to the time steps that the PMD model isn't applied to
 
     phases_for_each_line =  create_dictionary_of_phases_for_each_line(data_eng) 
     phases_for_each_bus = create_dictionary_of_phases_for_each_bus(data_eng) 
 
-    simplified_powerflow_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD = determine_timestep_information(Multinode_Inputs, m, data_eng, phases_for_each_line)
+    simplified_power_balance_model_timesteps, REoptTimeSteps, time_steps_without_PMD, time_steps_with_PMD = determine_timestep_information(Multinode_Inputs, m, data_eng, phases_for_each_line)
 
-    if length(time_steps_without_PMD) != length(simplified_powerflow_model_timesteps)
-        throw(@error("The lengths of the time step arrays should be the same. This indicates that there is an issue with how the simple powerflow model and/or PMD model was formulated."))
+    if length(time_steps_without_PMD) != length(simplified_power_balance_model_timesteps)
+        throw(@error("The lengths of the time step arrays should be the same. This indicates that there is an issue with how the simple power balance model and/or PMD model was formulated."))
     end
     
     timesteps = collect(1:length(time_steps_without_PMD)) # axes(m[:dvPline],3)
 
-    simple_powerflow_line_results = Dict()
+    simple_power_balance_line_results = Dict()
     lines = collect(keys(data_eng["line"]))   
     for line in lines
         #line_power_flow_series = sum(value.(m[:dvPline][line,phase,:].data) for phase in phases_for_each_line[line])
@@ -904,22 +904,22 @@ function process_simple_powerflow_results(Multinode_Inputs, m, data_eng, connect
             line_power_flow_series += [values[i] for i in timesteps]
         end
         
-        simple_powerflow_line_results[line] = Dict("line_power_flow_series" => line_power_flow_series,
+        simple_power_balance_line_results[line] = Dict("line_power_flow_series" => line_power_flow_series,
                                                    "line_maximum_power_flow" => maximum(line_power_flow_series),
                                                    "line_average_power_flow" => mean(line_power_flow_series),
                                                    "line_minimum_power_flow" => minimum(line_power_flow_series),
                                                    "associated_REopt_timesteps" => time_steps_without_PMD,
-                                                   "simplified_powerflow_model_timesteps" => simplified_powerflow_model_timesteps
+                                                   "simplified_power_balance_model_timesteps" => simplified_power_balance_model_timesteps
                                                     )
         # Add power flow results for individual phases
         individual_phase_results=Dict([])
         for phase in phases_for_each_line[line]
             individual_phase_results["phase_$(phase)"] = value.(m[:dvPline][line,phase,:]) 
         end
-        simple_powerflow_line_results[line]["individual_phase_results"] = individual_phase_results
+        simple_power_balance_line_results[line]["individual_phase_results"] = individual_phase_results
     end
 
-    simple_powerflow_bus_results = Dict()
+    simple_power_balance_bus_results = Dict()
     #busses = axes(m[:dvP][:,:,1])[1]  # sounds like this line will error
 
     busses = unique(first.(collect(keys(m[:dvP][:,:,1].data)))) # something to extract all of the indeces in the first index of dvP
@@ -953,23 +953,23 @@ function process_simple_powerflow_results(Multinode_Inputs, m, data_eng, connect
         end
 
         #sum(dvP_values[phase, :] for phase in phases_for_each_bus[bus])
-        simple_powerflow_bus_results[bus] = Dict("bus_power_series" => bus_power_series,
+        simple_power_balance_bus_results[bus] = Dict("bus_power_series" => bus_power_series,
                                                    "bus_maximum_power" => maximum(bus_power_series),
                                                    "bus_average_power" => mean(bus_power_series),
                                                    "bus_minimum_power" => minimum(bus_power_series),
                                                    "associated_REopt_timesteps" => time_steps_without_PMD,
-                                                   "simplified_powerflow_model_timesteps" => simplified_powerflow_model_timesteps
+                                                   "simplified_power_balance_model_timesteps" => simplified_power_balance_model_timesteps
                                                     )
     end
     print("\n")
     
-    simple_powerflow_results = Dict("lines" => simple_powerflow_line_results,
-                                    "busses" => simple_powerflow_bus_results,
+    simple_power_balance_results = Dict("lines" => simple_power_balance_line_results,
+                                    "busses" => simple_power_balance_bus_results,
                                     "all_bus_line_connections" => connections,
                                     "downstream_bus_line_connections" => connections_downstream,
                                     "upstream_bus_line_connections" => connections_upstream)
                                         
-    return simple_powerflow_results
+    return simple_power_balance_results
 end
 
 
@@ -1018,7 +1018,7 @@ function process_line_flow_violation_results(Multinode_Inputs, model, LineInfo)
     tolerance_kw = 0.0001 # Violations above 0.0001 kW are included
     PMD_time_steps = Multinode_Inputs.PMD_time_steps
     time_steps_without_PMD = Int[]
-    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
         time_steps_without_PMD = setdiff(collect(1:Int(8760 * Multinode_Inputs.time_steps_per_hour)), PMD_time_steps)
     end
     number_of_modeled_time_steps = length(PMD_time_steps) + length(time_steps_without_PMD)
@@ -1032,8 +1032,8 @@ function process_line_flow_violation_results(Multinode_Inputs, model, LineInfo)
             end
         end
     end
-    if haskey(model, :dvLineFlowViolationSimplePF)
-        violation_values = value.(model[:dvLineFlowViolationSimplePF])
+    if haskey(model, :dvLineFlowViolationSimplePowerBalance)
+        violation_values = value.(model[:dvLineFlowViolationSimplePowerBalance])
         for line in violation_values.axes[1], index in violation_values.axes[2]
             if violation_values[line, index] > tolerance_kw
                 get!(violations_by_line, string(line), Dict{Int, Float64}())[time_steps_without_PMD[index]] = violation_values[line, index]
@@ -1080,7 +1080,7 @@ function process_transformer_power_violation_results(Multinode_Inputs, model)
     tolerance_kw = 0.001
     PMD_time_steps = Multinode_Inputs.PMD_time_steps
     time_steps_without_PMD = Int[]
-    if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD
+    if Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
         time_steps_without_PMD = setdiff(collect(1:Int(8760 * Multinode_Inputs.time_steps_per_hour)), PMD_time_steps)
     end
 
@@ -1100,10 +1100,10 @@ function process_transformer_power_violation_results(Multinode_Inputs, model)
             end
         end
     end
-    if haskey(model, :dvTransformerPowerViolationSimplePF)
-        violation_values = value.(model[:dvTransformerPowerViolationSimplePF])
+    if haskey(model, :dvTransformerPowerViolationSimplePowerBalance)
+        violation_values = value.(model[:dvTransformerPowerViolationSimplePowerBalance])
         for transformer in violation_values.axes[1]
-            power_flow_model[string(transformer)] = "Simple powerflow"
+            power_flow_model[string(transformer)] = "Simple power balance"
             number_of_modeled_time_steps[string(transformer)] = length(time_steps_without_PMD)
             for index in violation_values.axes[2]
                 if violation_values[transformer, index] > tolerance_kw
