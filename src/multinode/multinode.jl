@@ -262,39 +262,6 @@ function PrepareElectricLoads(Multinode_Inputs)
                 end
             end
         end
-    elseif Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step > 0
-        
-        OutageStart = Int(Multinode_Inputs.single_outage_start_time_step)
-        OutageEnd = Int(Multinode_Inputs.single_outage_end_time_step)
-
-        for i in 1:length(Multinode_Inputs.REopt_inputs_list)
-            
-            node = Multinode_Inputs.REopt_inputs_list[i]["Site"]["node"]
-
-            if Multinode_Inputs.critical_load_method == "Fraction"
-                if sum(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"]) > 0 # only apply the critical load fraction if there is a load on the node
-                    load_segment_initial = deepcopy(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"])
-                    load_segment_modified = deepcopy(load_segment_initial)
-                    if !(string(node) in keys(Multinode_Inputs.critical_load_fraction))
-                        throw(@error("Node $(node) is not listed in the critical_load_fraction dictionary"))
-                    end
-                    load_segment_modified[OutageStart:OutageEnd] = Multinode_Inputs.critical_load_fraction[string(node)] * load_segment_initial[OutageStart:OutageEnd]                    
-                    delete!(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"],"loads_kw")
-                    Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"] = load_segment_modified
-                end 
-            elseif Multinode_Inputs.critical_load_method == "TimeSeries"
-                if sum(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"]) > 0 
-                    load_segment_initial = deepcopy(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"])
-                    load_segment_modified = deepcopy(load_segment_initial)
-                    if !(string(node) in keys(Multinode_Inputs.critical_load_timeseries))
-                        throw(@error("Node $(node) is not listed in the critical_load_timeseries dictionary"))
-                    end
-                    load_segment_modified[OutageStart:OutageEnd] = Multinode_Inputs.critical_load_timeseries[string(node)][OutageStart:OutageEnd]                    
-                    delete!(Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"],"loads_kw")
-                    Multinode_Inputs.REopt_inputs_list[i]["ElectricLoad"]["loads_kw"] = load_segment_modified
-                end
-            end
-        end
     end     
 end
 
@@ -697,8 +664,6 @@ function SetTechSizesForBAU(Multinode_Settings)
         end
     end
     
-    Multinode_Settings_No_Techs["single_outage_start_time_step"] = 5
-    Multinode_Settings_No_Techs["single_outage_end_time_step"] = 5 # set to same time as outage start time step so a single outage is not modeled
     Multinode_Settings_No_Techs["model_outages_with_outages_vector"] = false
     Multinode_Settings_No_Techs["outages_vector"] = []
     Multinode_Settings_No_Techs["run_resilience_simulator"] = false
@@ -2348,9 +2313,6 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
             print(Multinode_Inputs.model_outages_with_outages_vector)
             RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, Multinode_Inputs.outages_vector, LineInfo, data_eng; Grid_Outage=true, OutageSimulator = OutageSimulator, OutageLength_Timesteps = OutageLength_Timesteps, phases_for_each_line=phases_for_each_line)
         end    
-    elseif Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step > 0
-        print("\n Applying a grid outage from time step $(Multinode_Inputs.single_outage_start_time_step) to $(Multinode_Inputs.single_outage_end_time_step) ")
-        RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, collect(Multinode_Inputs.single_outage_start_time_step:Multinode_Inputs.single_outage_end_time_step), LineInfo, data_eng; Grid_Outage=true, OutageSimulator = OutageSimulator, OutageLength_Timesteps = OutageLength_Timesteps, phases_for_each_line=phases_for_each_line)
     end
     
     # Open switches if defined by the user
@@ -2864,7 +2826,7 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
 
         # Checking that critical loads are defined, if running a resilience model and/or the outage simulator
-        if Multinode_Inputs.run_resilience_simulator || Multinode_Inputs.model_outages_with_outages_vector || ((Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step) > 0 )
+        if Multinode_Inputs.run_resilience_simulator || Multinode_Inputs.model_outages_with_outages_vector
 
             if Multinode_Inputs.critical_load_method == "Fraction"
                 if string(p.s.site.node) ∉ keys(Multinode_Inputs.critical_load_fraction)
@@ -2930,13 +2892,11 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
         end
     end
 
-    if Multinode_Inputs.single_outage_start_time_step > Multinode_Inputs.single_outage_end_time_step
-        throw(@error("In the Multinode_Inputs dictionary, the single outage start time must be a smaller value than the single outage stop time"))
-    end
-
-    if Multinode_Inputs.single_outage_end_time_step > (8760 * Multinode_Inputs.time_steps_per_hour)
+    if Multinode_Inputs.model_outages_with_outages_vector && !isempty(Multinode_Inputs.outages_vector)
         TotalNumberOfTimeSteps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
-        throw(@error("In the Multinode_Inputs dictionary, the defined outage stop time must be less than the total number of time steps, which is $(TotalNumberOfTimeSteps)"))
+        if minimum(Multinode_Inputs.outages_vector) < 1 || maximum(Multinode_Inputs.outages_vector) > TotalNumberOfTimeSteps
+            throw(@error("In the Multinode_Inputs dictionary, the time steps in the outages_vector must be between 1 and the total number of time steps, which is $(TotalNumberOfTimeSteps)"))
+        end
     end
     
     #if Multinode_Inputs.apply_simple_powerflow_model_to_timesteps_that_do_not_use_PMD  &&  (Multinode_Inputs.number_of_phases > 1)
@@ -2983,13 +2943,6 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     # Currently the simple powerflow model does not work with outages and multiphase systems, so an error is caused if the user runs a multi-phase model where the outages do not occur during PMD timesteps
     if Multinode_Inputs.number_of_phases != 1
-        if Multinode_Inputs.single_outage_end_time_step - Multinode_Inputs.single_outage_start_time_step > 0
-            for timestep in collect(Multinode_Inputs.single_outage_start_time_step:Multinode_Inputs.single_outage_end_time_step)
-                if !(timestep in Multinode_Inputs.PMD_time_steps)
-                    throw(@error("For multi-phase systems, the outages in the optimization must be modeled during timesteps that are modeled using PMD"))
-                end
-            end
-        end 
         if Multinode_Inputs.model_outages_with_outages_vector == true
             for timestep in Multinode_Inputs.outages_vector
                 if !(timestep in Multinode_Inputs.PMD_time_steps)
