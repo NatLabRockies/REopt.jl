@@ -253,6 +253,19 @@ mutable struct MultinodeInputs <: AbstractMultinode
         bus_neutral_voltage_upper_bound_per_unit = 3.0
     end
 
+    # Check that none of the resilience scenarios use overlapping timesteps
+    if !isempty(resilience_scenarios)
+        resilience_events_timesteps = []
+        for resilience_scenario in keys(resilience_scenarios)
+            timesteps = resilience_scenarios[resilience_scenario]["applicable_timesteps_in_optimization"]
+            if !isdisjoint(timesteps, resilience_events_timesteps)
+                throw(@error("The applicable_timesteps_in_optimization should not overlap between resilience scenarios."))
+            else
+                push!(resilience_events_timesteps, timesteps)
+            end
+        end
+    end
+
     if battery_min_soc_fraction_during_grid_resilience_events > battery_min_soc_fraction_not_during_resilience_events
         throw(@error("The code is currently not compatible with the battery_min_soc_fraction_during_grid_resilience_events being higher than battery_min_soc_fraction_not_during_resilience_events."))
     end
