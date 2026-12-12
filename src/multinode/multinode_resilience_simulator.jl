@@ -643,7 +643,7 @@ function RetrieveBatteryInitialChargeForEachNode(REoptInputs_Combined, node, bat
 end
 
 
-function GenerateInputsForresilienceSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
+function GenerateInputsForResilienceSimulator(Multinode_Inputs, REopt_results, REoptInputs_Combined)
     results = REopt_results
                         
     TimeSteps = collect(1:(8760*Multinode_Inputs.time_steps_per_hour))
