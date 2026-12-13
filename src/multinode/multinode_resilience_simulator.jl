@@ -120,6 +120,10 @@ function Multinode_ResilienceSimulator(resilience_scenario,DataDictionaryForEach
                 AddConstraintsForDeenergizedLines(pm, Multinode_Inputs, resilience_scenario, REopt_inputs_combined, LineInfo_PMD, data_eng, resilienceLength_TimeSteps_Input)
             end            
             
+            if "deenergized_transformers" in keys(resilience_scenario)
+                AddConstraintsForDeenergizedTransformers(pm, Multinode_Inputs, resilience_scenario, data_eng, resilienceLength_TimeSteps_Input)
+            end
+            
             if Multinode_Inputs.allow_line_flow_constraint_violations
                 # The line flow violations are not allowed in the resilience simulator, so the flow of the lines is limited to the rating of the lines
                 AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, resilienceLength_TimeSteps_Input)
@@ -634,6 +638,13 @@ function AddConstraintsForDeenergizedLines(pm, Multinode_Inputs, resilience_scen
         RestrictLinePowerFlow(Multinode_Inputs, REopt_inputs_combined, pm, pm.model, line, collect(1:resilienceLength_TimeSteps_Input), LineInfo_PMD, data_eng; 
                               Switches_Open=true, ResilienceSimulator=true, ResilienceEventLength_Timesteps=resilienceLength_TimeSteps_Input)
     end
+end
+
+
+function AddConstraintsForDeenergizedTransformers(pm, Multinode_Inputs, resilience_scenario, data_eng, resilienceLength_TimeSteps_Input)
+    # Note: this function was generated with the assistance of AI.
+    AddZeroPowerForDeenergizedTransformers(Multinode_Inputs, pm, data_eng, DeenergizedTransformersFromResilienceScenario(resilience_scenario), collect(1:resilienceLength_TimeSteps_Input); 
+                                           ResilienceSimulator=true, ResilienceEventLength_Timesteps=resilienceLength_TimeSteps_Input)
 end
 
 

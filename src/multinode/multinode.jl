@@ -426,11 +426,18 @@ function DeenergizedLinesFromResilienceScenario(resilience_scenario)
 end
 
 
-function NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines)
+function DeenergizedTransformersFromResilienceScenario(resilience_scenario)
     # Note: this function was generated with the assistance of AI.
-    # Returns the (lowercase) names of the REopt nodes that don't have a path to the substation node when the deenergized_lines are removed from the network, and that did have a path 
-    # with all of the lines in place. The paths go through lines, switches, and transformers.
-    function reachable_busses(excluded_lines)
+    # The names (lowercase) of the transformers that are listed in the "deenergized_transformers" of a resilience scenario. These transformers can't carry any power during the scenario.
+    return lowercase.(string.(collect(get(resilience_scenario, "deenergized_transformers", String[]))))
+end
+
+
+function NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines; deenergized_transformers = String[])
+    # Note: this function was generated with the assistance of AI.
+    # Returns the (lowercase) names of the REopt nodes that don't have a path to the substation node when the deenergized_lines and deenergized_transformers are removed from the network, and that did have a path 
+    # with all of the lines and transformers in place. The paths go through lines, switches, and transformers. Transformers that connect the same busses in parallel keep the connection unless all of them are de-energized.
+    function reachable_busses(excluded_lines, excluded_transformers)
         neighbors = Dict{String, Vector{String}}()
         add_edge(a, b) = (push!(get!(neighbors, a, String[]), b); push!(get!(neighbors, b, String[]), a))
         for (name, line) in data_eng["line"]
@@ -440,7 +447,8 @@ function NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lin
         for (_, switch) in get(data_eng, "switch", Dict())
             add_edge(lowercase(string(switch["f_bus"])), lowercase(string(switch["t_bus"])))
         end
-        for (_, transformer) in get(data_eng, "transformer", Dict())
+        for (transformer_name, transformer) in get(data_eng, "transformer", Dict())
+            lowercase(string(transformer_name)) in excluded_transformers && continue
             transformer_busses = lowercase.(string.(transformer["bus"]))
             for bus in transformer_busses[2:end]
                 add_edge(transformer_busses[1], bus)
@@ -462,8 +470,8 @@ function NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lin
         return reachable
     end
 
-    reachable_with_all_lines = reachable_busses(String[])
-    reachable_without_lines = reachable_busses(deenergized_lines)
+    reachable_with_all_lines = reachable_busses(String[], String[])
+    reachable_without_lines = reachable_busses(deenergized_lines, deenergized_transformers)
 
     isolated_nodes = String[]
     for node_inputs in Multinode_Inputs.REopt_inputs_list
@@ -486,33 +494,61 @@ function CheckDeenergizedLines(Multinode_Inputs, data_eng)
 
     for scenario_name in sort(collect(keys(Multinode_Inputs.resilience_scenarios)), by = string)
         scenario = Multinode_Inputs.resilience_scenarios[scenario_name]
-        if !haskey(scenario, "deenergized_lines")
-            continue
-        end
-        if !(scenario["deenergized_lines"] isa AbstractVector)
+        if haskey(scenario, "deenergized_lines") && !(scenario["deenergized_lines"] isa AbstractVector)
             throw(@error("The deenergized_lines of resilience scenario \"$(scenario_name)\" must be a vector of line names."))
         end
+        if haskey(scenario, "deenergized_transformers") && !(scenario["deenergized_transformers"] isa AbstractVector)
+            throw(@error("The deenergized_transformers of resilience scenario \"$(scenario_name)\" must be a vector of transformer names."))
+        end
         deenergized_lines = DeenergizedLinesFromResilienceScenario(scenario)
-        if isempty(deenergized_lines)
+        deenergized_transformers = DeenergizedTransformersFromResilienceScenario(scenario)
+        if isempty(deenergized_lines) && isempty(deenergized_transformers)
             continue
         end
 
-        if !haskey(scenario, "applicable_timesteps_in_optimization") || isempty(scenario["applicable_timesteps_in_optimization"])
-            throw(@error("The resilience scenario \"$(scenario_name)\" has deenergized_lines, so it needs the key \"applicable_timesteps_in_optimization\" with the time steps when the lines are de-energized in the optimization."))
-        end
         scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
         if minimum(scenario_timesteps) < 1 || maximum(scenario_timesteps) > total_number_of_time_steps
             throw(@error("In the resilience scenario \"$(scenario_name)\", the applicable_timesteps_in_optimization must be between 1 and the total number of time steps, which is $(total_number_of_time_steps)"))
         end
 
+        # Check the de-energized distribution lines
         if length(unique(deenergized_lines)) != length(deenergized_lines)
             throw(@error("The deenergized_lines of resilience scenario \"$(scenario_name)\" list the same line more than once: $(deenergized_lines)"))
         end
         for line in deenergized_lines
-            if line in lowercase_transformers_in_network
-                throw(@error("\"$(line)\" in the deenergized_lines of resilience scenario \"$(scenario_name)\" is a transformer, but only lines can be de-energized."))
-            elseif !(line in lowercase_lines_in_network)
+            if !(line in lowercase_lines_in_network)
                 throw(@error("\"$(line)\" in the deenergized_lines of resilience scenario \"$(scenario_name)\" is not a line in the PMD network. The lines in the network are: $(sort(lowercase_lines_in_network))"))
+            end
+        end
+
+        # Check the de-energized transformers
+        if length(unique(deenergized_transformers)) != length(deenergized_transformers)
+            throw(@error("The deenergized_transformers of resilience scenario \"$(scenario_name)\" list the same transformer more than once: $(deenergized_transformers)"))
+        end
+        for transformer in deenergized_transformers
+            if !(transformer in lowercase_transformers_in_network)
+                throw(@error("\"$(transformer)\" in the deenergized_transformers of resilience scenario \"$(scenario_name)\" is not a transformer in the PMD network. The transformers in the network are: $(sort(lowercase_transformers_in_network))"))
+            end
+        end
+
+        # In the time steps that use the simple power balance model, the transformers that connect the same busses in parallel on the same phase share one flow variable. So the model can't de-energize only some of them
+        # in those time steps. (In the PMD time steps, each transformer is modeled separately, so any of them can be de-energized.)
+        if !isempty(deenergized_transformers) && Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD
+            scenario_time_steps_with_simple_power_balance = setdiff(scenario_timesteps, FlattenTimeSteps(Multinode_Inputs.PMD_time_steps))
+            if !isempty(scenario_time_steps_with_simple_power_balance)
+                transformers_for_each_line_and_phase = Dict{Tuple{String, Int}, Vector{String}}()
+                for (transformer_name, transformer) in get(data_eng, "transformer", Dict())
+                    _, phases = TransformerRatingPerPhaseKw(transformer)
+                    for phase in phases
+                        push!(get!(transformers_for_each_line_and_phase, (TransformerLineName(transformer), phase), String[]), lowercase(string(transformer_name)))
+                    end
+                end
+                for ((transformer_line, phase), transformers_on_line) in transformers_for_each_line_and_phase
+                    de_energized_on_line = intersect(transformers_on_line, deenergized_transformers)
+                    if !isempty(de_energized_on_line) && length(de_energized_on_line) < length(transformers_on_line)
+                        throw(@error("In resilience scenario \"$(scenario_name)\", the de-energized transformer(s) $(de_energized_on_line) are in parallel with the transformer(s) $(setdiff(transformers_on_line, de_energized_on_line)) on phase $(phase) (between the same busses, $(transformer_line)), and only some of them are de-energized. In the time steps that are not modeled with PMD (the simple power balance model), the parallel transformers share one power flow variable, so de-energizing only some of them is not supported. To fix this, either de-energize all of the parallel transformers, or define PMD time steps (PMD_time_steps) for all of the time steps of this scenario's applicable_timesteps_in_optimization, because PMD models each transformer separately."))
+                    end
+                end
             end
         end
 
@@ -520,9 +556,9 @@ function CheckDeenergizedLines(Multinode_Inputs, data_eng)
             @warn "The substation line, $(Multinode_Inputs.substation_line), is de-energized in resilience scenario \"$(scenario_name)\", so no power can flow between the substation and the facility meter node."
         end
 
-        isolated_nodes = NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines)
+        isolated_nodes = NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines; deenergized_transformers = deenergized_transformers)
         if !isempty(isolated_nodes)
-            @warn "In resilience scenario \"$(scenario_name)\", the de-energized lines disconnect these REopt nodes from the substation: $(isolated_nodes). The model will be infeasible unless the technologies at the isolated nodes (and the batteries or generators connected to them) can serve their loads."
+            @warn "In resilience scenario \"$(scenario_name)\", the de-energized lines and transformers disconnect these REopt nodes from the substation: $(isolated_nodes). The model will be infeasible unless the technologies at the isolated nodes (and the batteries or generators connected to them) can serve their loads."
         end
     end
 end
@@ -1777,6 +1813,82 @@ function AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; Mul
 end
 
 
+function AddZeroPowerForDeenergizedTransformers(Multinode_Inputs, pm, data_eng, deenergized_transformers, REoptTimeSteps; ResilienceSimulator=false, ResilienceEventLength_Timesteps=0)
+    # Note: this function was generated with the assistance of AI.
+    # Fixes the power through the de-energized transformers (the lowercase names in deenergized_transformers) to zero during the REoptTimeSteps.
+    # In the time steps modeled with PMD, the active power of every winding and phase of the transformer is zero (and the reactive power is also zero for single-phase systems). 
+    # In the time steps modeled with the simple power balance model, the flow of each phase of the line that represents the transformer is zero.
+    m = pm.model
+    transformers = Dict(lowercase(string(name)) => transformer for (name, transformer) in get(data_eng, "transformer", Dict()))
+
+    # The time steps that PMD is applied to (in the resilience simulator, the time steps are 1 to the length of the resilience event)
+    if ResilienceSimulator == false
+        PMDTimeSteps_InREoptTimes = Multinode_Inputs.PMD_time_steps
+        time_steps_without_PMD = Multinode_Inputs.apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD ? setdiff(collect(1:Int(8760 * Multinode_Inputs.time_steps_per_hour)), PMDTimeSteps_InREoptTimes) : Int[]
+    else
+        PMDTimeSteps_InREoptTimes = collect(1:ResilienceEventLength_Timesteps)
+        time_steps_without_PMD = Int[]
+    end
+
+    # The name of the de-energized transformer for each name in the PMD model (PMD splits each transformer into virtual transformers for the windings)
+    transformer_name_of_pmd_transformer = Dict{String, String}()
+    for name in deenergized_transformers
+        transformer_name_of_pmd_transformer[name] = name
+        for winding in eachindex(transformers[name]["bus"])
+            transformer_name_of_pmd_transformer["_virtual_transformer.$(name).$(winding)"] = name
+        end
+    end
+
+    # Every de-energized transformer must be in the PMD model
+    transformers_found_in_PMD = Set{String}()
+    for (l, transformer) in PowerModelsDistribution.ref(pm, 1, :transformer)
+        pmd_name = lowercase(string(get(transformer, "name", "")))
+        if haskey(transformer_name_of_pmd_transformer, pmd_name)
+            push!(transformers_found_in_PMD, transformer_name_of_pmd_transformer[pmd_name])
+        end
+    end
+    transformers_not_found_in_PMD = setdiff(deenergized_transformers, transformers_found_in_PMD)
+    if !isempty(transformers_not_found_in_PMD)
+        throw(@error("The de-energized transformers $(transformers_not_found_in_PMD) were not found in the PMD model, so the power through them can't be set to zero."))
+    end
+
+    for timestep in REoptTimeSteps
+        if timestep in PMDTimeSteps_InREoptTimes
+            nw = findfirst(==(timestep), PMDTimeSteps_InREoptTimes) # the index of the PMD network for the time step
+            pt = PowerModelsDistribution.var(pm, nw, :pt)
+            qt = haskey(PowerModelsDistribution.var(pm, nw), :qt) ? PowerModelsDistribution.var(pm, nw, :qt) : nothing
+            connections = Dict((l,i,j) => conns for (bus, entry) in PowerModelsDistribution.ref(pm, nw, :bus_arcs_conns_transformer) for ((l,i,j), conns) in entry)
+
+            for (l, transformer) in PowerModelsDistribution.ref(pm, nw, :transformer)
+                if !haskey(transformer_name_of_pmd_transformer, lowercase(string(get(transformer, "name", ""))))
+                    continue
+                end
+                for arc in [(l, transformer["f_bus"], transformer["t_bus"]), (l, transformer["t_bus"], transformer["f_bus"])]
+                    for c in connections[arc]
+                        if c == 4
+                            continue # the neutral
+                        end
+                        @constraint(m, pt[arc][c] == 0)
+                        if qt !== nothing && Multinode_Inputs.number_of_phases == 1
+                            @constraint(m, qt[arc][c] == 0)
+                        end
+                    end
+                end
+            end
+
+        elseif timestep in time_steps_without_PMD
+            index = findfirst(==(timestep), time_steps_without_PMD) # the index of the time step in the simple power balance model
+            for name in deenergized_transformers
+                _, phases = TransformerRatingPerPhaseKw(transformers[name])
+                for phase in phases
+                    @constraint(m, m[:dvPline][TransformerLineName(transformers[name]), phase, index] == 0)
+                end
+            end
+        end
+    end
+end
+
+
 function AddSimplePowerBalanceConstraintsToNonPMDTimesteps(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, REopt_nodes, data_eng; phases_for_each_line=nothing, phases_for_each_bus=nothing, node_phase_power=Dict{String, Any}())
     print("\n Adding Simple Power Balance Constraints to Non-PMD Timesteps: This can take a few minutes for very large models")
     
@@ -2275,7 +2387,7 @@ function Build_REopt_and_Link_To_PMD(pm, Multinode_Inputs, REopt_inputs_combined
         connections_downstream = "N/A"
     end
 
-    ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=phases_for_each_line)
+    ApplyAdditionalEquipmentConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=phases_for_each_line)
     
     LinkFacilityMeterNodeToSubstationPower(m, pm, Multinode_Inputs, REoptInputs_Combined, LineInfo, REopt_gen_ind_e, REoptTimeSteps, REopt_nodes, data_math_mn, data_eng; phases_for_each_line=phases_for_each_line, gen_name2ind=gen_name2ind, load_phase_dictionary=load_phase_dictionary, gen_ind_e_to_REopt_node=gen_ind_e_to_REopt_node)
     
@@ -2400,7 +2512,7 @@ function add_bus_voltage_violation_to_the_model(pm, Multinode_Inputs)
 end
 
 
-function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=nothing)
+function ApplyAdditionalEquipmentConstraints(Multinode_Inputs, REoptInputs_Combined, pm, m, REoptTimeSteps, LineInfo, ResilienceSimulator, ResilienceEventLength_Timesteps, data_eng; phases_for_each_line=nothing)
     # Apply a variety of grid import and/or export constraints:
     
     # Restrict power flow from the substation if the multinode type is offgrid
@@ -2437,6 +2549,16 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
             for line in deenergized_lines
                 RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, line, scenario_timesteps, LineInfo, data_eng; Switches_Open=true, ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps, phases_for_each_line=phases_for_each_line)
             end
+        end
+    end
+    
+    # De-energized transformers: the transformers that the resilience scenarios list in "deenergized_transformers" cannot carry any power during the time steps of the scenario
+    for (scenario_name, scenario) in Multinode_Inputs.resilience_scenarios
+        deenergized_transformers = DeenergizedTransformersFromResilienceScenario(scenario)
+        if !isempty(deenergized_transformers)
+            scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+            print("\n Applying zero power flow to the de-energized transformers of resilience scenario $(scenario_name): $(deenergized_transformers)")
+            AddZeroPowerForDeenergizedTransformers(Multinode_Inputs, pm, data_eng, deenergized_transformers, scenario_timesteps; ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps)
         end
     end
     
