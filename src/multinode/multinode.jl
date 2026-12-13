@@ -419,6 +419,115 @@ function CheckLineUpgradeOptions(Multinode_Inputs, data_eng)
 end
 
 
+function DeenergizedLinesFromResilienceScenario(resilience_scenario)
+    # Note: this function was generated with the assistance of AI.
+    # The names (lowercase, as in the PMD model) of the lines that are listed in the "deenergized_lines" of a resilience scenario. These lines can't carry any power flow during the scenario.
+    return lowercase.(string.(collect(get(resilience_scenario, "deenergized_lines", String[]))))
+end
+
+
+function NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines)
+    # Note: this function was generated with the assistance of AI.
+    # Returns the (lowercase) names of the REopt nodes that don't have a path to the substation node when the deenergized_lines are removed from the network, and that did have a path 
+    # with all of the lines in place. The paths go through lines, switches, and transformers.
+    function reachable_busses(excluded_lines)
+        neighbors = Dict{String, Vector{String}}()
+        add_edge(a, b) = (push!(get!(neighbors, a, String[]), b); push!(get!(neighbors, b, String[]), a))
+        for (name, line) in data_eng["line"]
+            lowercase(string(name)) in excluded_lines && continue
+            add_edge(lowercase(string(line["f_bus"])), lowercase(string(line["t_bus"])))
+        end
+        for (_, switch) in get(data_eng, "switch", Dict())
+            add_edge(lowercase(string(switch["f_bus"])), lowercase(string(switch["t_bus"])))
+        end
+        for (_, transformer) in get(data_eng, "transformer", Dict())
+            transformer_busses = lowercase.(string.(transformer["bus"]))
+            for bus in transformer_busses[2:end]
+                add_edge(transformer_busses[1], bus)
+            end
+        end
+
+        start = lowercase(string(Multinode_Inputs.substation_node))
+        reachable = Set([start])
+        queue = [start]
+        while !isempty(queue)
+            bus = popfirst!(queue)
+            for neighbor in get(neighbors, bus, String[])
+                if !(neighbor in reachable)
+                    push!(reachable, neighbor)
+                    push!(queue, neighbor)
+                end
+            end
+        end
+        return reachable
+    end
+
+    reachable_with_all_lines = reachable_busses(String[])
+    reachable_without_lines = reachable_busses(deenergized_lines)
+
+    isolated_nodes = String[]
+    for node_inputs in Multinode_Inputs.REopt_inputs_list
+        node = lowercase(string(node_inputs["Site"]["node"]))
+        if (node in reachable_with_all_lines) && !(node in reachable_without_lines)
+            push!(isolated_nodes, node)
+        end
+    end
+    return sort(isolated_nodes)
+end
+
+
+function CheckDeenergizedLines(Multinode_Inputs, data_eng)
+    # Note: this function was generated with the assistance of AI.
+    # Checks the "deenergized_lines" of the resilience scenarios. Each is a vector of names of lines in the dss file (the names are not case sensitive, and transformers are not lines). 
+    # The scenario needs the applicable_timesteps_in_optimization for the main optimization. A warning lists the REopt nodes that would not be connected to the substation.
+    lowercase_lines_in_network = lowercase.(string.(collect(keys(data_eng["line"]))))
+    lowercase_transformers_in_network = lowercase.(string.(collect(keys(get(data_eng, "transformer", Dict())))))
+    total_number_of_time_steps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
+
+    for scenario_name in sort(collect(keys(Multinode_Inputs.resilience_scenarios)), by = string)
+        scenario = Multinode_Inputs.resilience_scenarios[scenario_name]
+        if !haskey(scenario, "deenergized_lines")
+            continue
+        end
+        if !(scenario["deenergized_lines"] isa AbstractVector)
+            throw(@error("The deenergized_lines of resilience scenario \"$(scenario_name)\" must be a vector of line names."))
+        end
+        deenergized_lines = DeenergizedLinesFromResilienceScenario(scenario)
+        if isempty(deenergized_lines)
+            continue
+        end
+
+        if !haskey(scenario, "applicable_timesteps_in_optimization") || isempty(scenario["applicable_timesteps_in_optimization"])
+            throw(@error("The resilience scenario \"$(scenario_name)\" has deenergized_lines, so it needs the key \"applicable_timesteps_in_optimization\" with the time steps when the lines are de-energized in the optimization."))
+        end
+        scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+        if minimum(scenario_timesteps) < 1 || maximum(scenario_timesteps) > total_number_of_time_steps
+            throw(@error("In the resilience scenario \"$(scenario_name)\", the applicable_timesteps_in_optimization must be between 1 and the total number of time steps, which is $(total_number_of_time_steps)"))
+        end
+
+        if length(unique(deenergized_lines)) != length(deenergized_lines)
+            throw(@error("The deenergized_lines of resilience scenario \"$(scenario_name)\" list the same line more than once: $(deenergized_lines)"))
+        end
+        for line in deenergized_lines
+            if line in lowercase_transformers_in_network
+                throw(@error("\"$(line)\" in the deenergized_lines of resilience scenario \"$(scenario_name)\" is a transformer, but only lines can be de-energized."))
+            elseif !(line in lowercase_lines_in_network)
+                throw(@error("\"$(line)\" in the deenergized_lines of resilience scenario \"$(scenario_name)\" is not a line in the PMD network. The lines in the network are: $(sort(lowercase_lines_in_network))"))
+            end
+        end
+
+        if lowercase(Multinode_Inputs.substation_line) in deenergized_lines
+            @warn "The substation line, $(Multinode_Inputs.substation_line), is de-energized in resilience scenario \"$(scenario_name)\", so no power can flow between the substation and the facility meter node."
+        end
+
+        isolated_nodes = NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines)
+        if !isempty(isolated_nodes)
+            @warn "In resilience scenario \"$(scenario_name)\", the de-energized lines disconnect these REopt nodes from the substation: $(isolated_nodes). The model will be infeasible unless the technologies at the isolated nodes (and the batteries or generators connected to them) can serve their loads."
+        end
+    end
+end
+
+
 function model_line_upgrades(pm, Multinode_Inputs, LineInfo, data_eng)
     # Function for modeling line upgrades
 
@@ -2319,6 +2428,18 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
         RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, substation_outages, LineInfo, data_eng; Grid_Outage=true, ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps, phases_for_each_line=phases_for_each_line)
     end
     
+    # De-energized lines: the lines that the resilience scenarios list in "deenergized_lines" cannot carry any power flow during the time steps of the scenario (the applicable_timesteps_in_optimization)
+    for (scenario_name, scenario) in Multinode_Inputs.resilience_scenarios
+        deenergized_lines = DeenergizedLinesFromResilienceScenario(scenario)
+        if !isempty(deenergized_lines)
+            scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+            print("\n Applying zero power flow to the de-energized lines of resilience scenario $(scenario_name): $(deenergized_lines)")
+            for line in deenergized_lines
+                RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, line, scenario_timesteps, LineInfo, data_eng; Switches_Open=true, ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps, phases_for_each_line=phases_for_each_line)
+            end
+        end
+    end
+    
     # Add switch operations to the model
         # Note: the switch capability in PMD is not used currently in this model, but the switch openings are modeling with these constraints
     if Multinode_Inputs.model_switches
@@ -2984,6 +3105,9 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
     if Multinode_Inputs.model_transformer_upgrades
         CheckTransformerUpgradeOptions(Multinode_Inputs, data_eng)
     end
+
+    # Check the de-energized lines of the resilience scenarios
+    CheckDeenergizedLines(Multinode_Inputs, data_eng)
 
     # The substation line is used to link the facility meter node to the network, so it must be a line in the network (the names of the lines are lowercase)
     if !(lowercase(Multinode_Inputs.substation_line) in lowercase.(string.(keys(data_eng["line"]))))
