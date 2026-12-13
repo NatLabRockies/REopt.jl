@@ -114,6 +114,7 @@ function Multinode_ResilienceSimulator(resilience_scenario,DataDictionaryForEach
             transformer_rating_overrides = Multinode_Inputs.model_transformer_upgrades ? TransformerRatingOverridesFromUpgradeResults(transformer_upgrade_results) : Dict{String, Any}() # The transformer ratings that were chosen by the main optimization
             AddTransformerPowerLimitsToPMDTimesteps(pm, data_eng, data_math_mn; rating_per_phase_kw_override = transformer_rating_overrides)
             AddSwitchPositionsToResilienceSimulator(pm, Multinode_Inputs, resilience_scenario, REopt_inputs_combined, LineInfo_PMD, data_eng, resilienceLength_TimeSteps_Input)
+            AddSubstationLimitsToResilienceSimulator(pm, Multinode_Inputs, resilience_scenario, REopt_inputs_combined, LineInfo_PMD, data_eng, resilienceLength_TimeSteps_Input)
             if Multinode_Inputs.allow_line_flow_constraint_violations
                 # The line flow violations are not allowed in the resilience simulator, so the flow of the lines is limited to the rating of the lines
                 AddLineRatingConstraintsToPMDTimesteps(pm, LineInfo_PMD, resilienceLength_TimeSteps_Input)
@@ -619,6 +620,24 @@ function AddSwitchPositionsToResilienceSimulator(pm, Multinode_Inputs, resilienc
             throw(@error("The position of switch $(switch) must be \"open\" or \"closed\", not \"$(switch_position)\"."))
         end
     end
+end
+
+
+function AddSubstationLimitsToResilienceSimulator(pm, Multinode_Inputs, resilience_scenario, REopt_inputs_combined, LineInfo_PMD, data_eng, resilienceLength_TimeSteps_Input)
+    # Note: this function was generated with the assistance of AI.
+    # If the resilience scenario does not have a substation outage, the substation is connected, so the substation import and export limits apply to the power flow through the 
+    # substation line during every time step of the resilience simulator run (as they do in the main model). If the scenario has a substation outage, the power flow through the 
+    # substation line is already set to zero (see Connect_To_PMD_Model).
+    if get(resilience_scenario, "substation_outage", false) == true
+        return
+    end
+
+    # The export limit is zero if the model does not allow power to be exported beyond the substation. An infinite import limit means that there is no import limit
+    export_limit = Multinode_Inputs.allow_export_beyond_substation ? Multinode_Inputs.substation_export_limit : 0
+    import_limit = isfinite(Multinode_Inputs.substation_import_limit) ? Multinode_Inputs.substation_import_limit : 1E10 # 1E10 is the default for RestrictLinePowerFlow, which is a limit that does not restrict the flow
+
+    RestrictLinePowerFlow(Multinode_Inputs, REopt_inputs_combined, pm, pm.model, Multinode_Inputs.substation_line, collect(1:resilienceLength_TimeSteps_Input), LineInfo_PMD, data_eng; 
+                          Substation_Export_Limit=export_limit, Substation_Import_Limit=import_limit, ResilienceSimulator=true, ResilienceEventLength_Timesteps=resilienceLength_TimeSteps_Input)
 end
 
 
