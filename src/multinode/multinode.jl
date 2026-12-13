@@ -65,12 +65,14 @@ function Multinode_Model(Multinode_Settings::Dict{String, Any})
             resilience_simulator_results_for_plotting = Dict([])
             outage_survival_results_dictionary = Dict([])
             outage_start_timesteps_dictionary = Dict([])
+            resilience_simulator_start_time = now() # The total time includes all of the resilience scenarios
             for resilience_scenario in keys(Multinode_Inputs.resilience_scenarios)
                 
                 resilience_results[resilience_scenario], single_model_resilience_simulator, resilience_simulator_time_minutes, resilience_simulator_results_for_plotting[resilience_scenario], outage_survival_results_dictionary[resilience_scenario], outage_start_timesteps_dictionary[resilience_scenario] = run_resilience_simulator(Multinode_Inputs.resilience_scenarios[resilience_scenario], DataDictionaryForEachNode, REopt_inputs_combined, Multinode_Inputs, TimeStamp, LineInfo_PMD, line_upgrade_options_each_line, line_upgrade_results, REoptInputs_Combined; transformer_upgrade_results = transformer_upgrade_results)
                 time_results["Step $(length(keys(time_results))+1): resilience_simulator_time_minutes for $(resilience_scenario)"] = resilience_simulator_time_minutes
                 
             end
+            resilience_simulator_time_milliseconds, resilience_simulator_time_minutes = CalculateComputationTime(resilience_simulator_start_time) # The time for all of the scenarios, which is reported in the results summary
         else
             resilience_results = Dict(["NoOutagesTested" => Dict(["Not evaluated" => "Not evaluated"])])
             single_model_resilience_simulator = "N/A"
