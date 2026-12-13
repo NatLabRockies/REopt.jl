@@ -295,7 +295,7 @@ mutable struct MultinodeInputs <: AbstractMultinode
             if !(switch in keys(default_position_of_switches))
                 throw(@error("Switch $(switch) is not defined in the default_position_of_switches input."))
             end
-            if default_position_of_switches[switch] == resilience_scenario["non_default_switch_modes"][switch]
+            if default_position_of_switches[switch] == switch_position
                 throw(@error("For switch $(switch), the non_default and default positions were both set to $(default_position_of_switches[switch])"))
             end
             if resilience_scenario["non_default_switch_modes"][switch] == "open"
@@ -312,9 +312,9 @@ mutable struct MultinodeInputs <: AbstractMultinode
 
     # Warn if the switches are open (Switches_Open == true) during a time step that is not modeled with PMD or the simple power balance model
     if apply_simple_power_balance_model_to_timesteps_that_do_not_use_PMD == false
-        for (switch, switch_open_timesteps) in switch_open_timesteps
+        for (switch, timesteps) in switch_open_timesteps
             flattened_PMD_timesteps =  FlattenTimeSteps(PMD_time_steps)
-            if !issubset(switch_open_timesteps, flattened_PMD_timesteps)
+            if !issubset(timesteps, flattened_PMD_timesteps)
                 @warn "The switches were defined as open during a time period when the PMD model and simple power balance model are not applied"
                 break
             end
