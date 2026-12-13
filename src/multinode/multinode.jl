@@ -2317,13 +2317,13 @@ function ApplyGridImportAndExportConstraints(Multinode_Inputs, REoptInputs_Combi
         RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, Multinode_Inputs.substation_line, substation_outages, LineInfo, data_eng; Grid_Outage=true, ResilienceSimulator = ResilienceSimulator, ResilienceEventLength_Timesteps = ResilienceEventLength_Timesteps, phases_for_each_line=phases_for_each_line)
     end
     
-    # Open switches if defined by the user
+    # Add switch operations to the model
         # Note: the switch capability in PMD is not used currently in this model, but the switch openings are modeling with these constraints
-    if (Multinode_Inputs.switch_open_timesteps != "") && (Multinode_Inputs.model_switches == true)
+    if Multinode_Inputs.model_switches
         print("\n Switches are included in the model")
-        for i in keys(Multinode_Inputs.switch_open_timesteps)
-            #print("\n   Opening the switch on line $(i) from timesteps $(minimum(Multinode_Inputs.switch_open_timesteps[i])) to $(maximum(Multinode_Inputs.switch_open_timesteps[i])) \n")
-            RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, i, Multinode_Inputs.switch_open_timesteps[i], LineInfo, data_eng; Switches_Open=true, phases_for_each_line=phases_for_each_line)
+        for switch in keys(Multinode_Inputs.default_position_of_switches)
+            RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, switch, Multinode_Inputs.switch_open_timesteps[switch], LineInfo, data_eng; Switches_Open=true, phases_for_each_line=phases_for_each_line)
+            # Don't need to add new constraints if the switches are closed, so this this function call is unnecessary: RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, switch, Multinode_Inputs.switch_closed_timesteps[switch], LineInfo, data_eng; Switches_Open=false, phases_for_each_line=phases_for_each_line)
         end
     end
     
@@ -2775,8 +2775,6 @@ function RestrictLinePowerFlow(Multinode_Inputs, REoptInputs_Combined, pm, m, li
             elseif Switches_Open==false
                 @constraint(m, sum(m[Symbol("dvGridPurchase_"*Multinode_Inputs.facilitymeter_node)][timestep, tier] for tier in 1:FacilityMeterNode_REoptInputs.s.electric_tariff.n_energy_tiers) == 0)
                 @constraint(m, sum(m[Symbol("dvProductionToGrid_"*Multinode_Inputs.facilitymeter_node)]["PV", u, timestep] for u in FacilityMeterNode_REoptInputs.export_bins_by_tech["PV"]) == 0)
-            else # The switches are open (Switches_Open == true) during a time step that is             not modeled with PMD or the simple power balance model
-                            @warn "The switches were defined as open during a time period when the PMD model and simple power balance model are not applied"
             end
         end
     end
