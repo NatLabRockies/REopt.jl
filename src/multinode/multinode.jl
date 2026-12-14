@@ -421,15 +421,20 @@ end
 
 function DeenergizedLinesFromResilienceScenario(resilience_scenario)
     # Note: this function was generated with the assistance of AI.
-    # The names (lowercase, as in the PMD model) of the lines that are listed in the "deenergized_lines" of a resilience scenario. These lines can't carry any power flow during the scenario.
     return lowercase.(string.(collect(get(resilience_scenario, "deenergized_lines", String[]))))
 end
 
 
 function DeenergizedTransformersFromResilienceScenario(resilience_scenario)
     # Note: this function was generated with the assistance of AI.
-    # The names (lowercase) of the transformers that are listed in the "deenergized_transformers" of a resilience scenario. These transformers can't carry any power during the scenario.
     return lowercase.(string.(collect(get(resilience_scenario, "deenergized_transformers", String[]))))
+end
+
+
+function DeenergizedGenerationAndStorageFromResilienceScenario(resilience_scenario)
+    # Note: this function was generated with the assistance of AI.
+    deenergized_assets = get(resilience_scenario, "deenergized_energy_generation_and_storage", Dict())
+    return Dict(lowercase(string(node)) => string.(collect(assets)) for (node, assets) in deenergized_assets)
 end
 
 
@@ -559,6 +564,87 @@ function CheckDeenergizedLines(Multinode_Inputs, data_eng)
         isolated_nodes = NodesIsolatedFromSubstation(Multinode_Inputs, data_eng, deenergized_lines; deenergized_transformers = deenergized_transformers)
         if !isempty(isolated_nodes)
             @warn "In resilience scenario \"$(scenario_name)\", the de-energized lines and transformers disconnect these REopt nodes from the substation: $(isolated_nodes). The model will be infeasible unless the technologies at the isolated nodes (and the batteries or generators connected to them) can serve their loads."
+        end
+    end
+end
+
+
+function CheckDeenergizedGenerationAndStorage(Multinode_Inputs)
+    # Note: this function was generated with the assistance of AI.
+    valid_assets = ["PV", "Wind", "Generator", "ElectricStorage"]
+    total_number_of_time_steps = Int(8760 * Multinode_Inputs.time_steps_per_hour)
+    inputs_of_each_node = Dict(lowercase(string(node_inputs["Site"]["node"])) => node_inputs for node_inputs in Multinode_Inputs.REopt_inputs_list)
+
+    for scenario_name in sort(collect(keys(Multinode_Inputs.resilience_scenarios)), by = string)
+        scenario = Multinode_Inputs.resilience_scenarios[scenario_name]
+        if !haskey(scenario, "deenergized_energy_generation_and_storage")
+            continue
+        end
+        deenergized_assets = scenario["deenergized_energy_generation_and_storage"]
+        if !(deenergized_assets isa AbstractDict)
+            throw(@error("The deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\" must be a dictionary. Each entry is the name of a REopt node and a vector of the assets at the node, for example Dict([(\"node_5\", [\"PV\", \"ElectricStorage\"])])."))
+        end
+        if isempty(deenergized_assets)
+            continue
+        end
+
+        if !haskey(scenario, "applicable_timesteps_in_optimization") || isempty(scenario["applicable_timesteps_in_optimization"])
+            throw(@error("The resilience scenario \"$(scenario_name)\" has de-energized generation and storage assets, so it needs the key \"applicable_timesteps_in_optimization\"."))
+        end
+        scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+        if minimum(scenario_timesteps) < 1 || maximum(scenario_timesteps) > total_number_of_time_steps
+            throw(@error("In the resilience scenario \"$(scenario_name)\", the applicable_timesteps_in_optimization must be between 1 and the total number of time steps, which is $(total_number_of_time_steps)"))
+        end
+
+        for (node, assets) in deenergized_assets
+            lowercase_node = lowercase(string(node))
+            if !haskey(inputs_of_each_node, lowercase_node)
+                throw(@error("The node \"$(node)\" in the deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\" is not a REopt node. The REopt nodes are: $(sort(collect(keys(inputs_of_each_node))))"))
+            end
+            if !(assets isa AbstractVector)
+                throw(@error("The assets of node \"$(node)\" in the deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\" must be a vector of strings, for example [\"PV\", \"ElectricStorage\"]."))
+            end
+            if length(unique(assets)) != length(assets)
+                throw(@error("The assets of node \"$(node)\" in the deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\" list the same asset more than once: $(assets)"))
+            end
+            for asset in assets
+                if !(asset in valid_assets)
+                    throw(@error("\"$(asset)\" in the deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\" (node \"$(node)\") is not a valid asset. The valid assets are: $(valid_assets)"))
+                end
+                if !haskey(inputs_of_each_node[lowercase_node], asset)
+                    throw(@error("The asset \"$(asset)\" is in the deenergized_energy_generation_and_storage of resilience scenario \"$(scenario_name)\", but node \"$(node)\" does not have a \"$(asset)\" defined in its REopt inputs."))
+                end
+            end
+        end
+    end
+end
+
+
+function AddZeroPowerForDeenergizedGenerationAndStorage(m, REoptInputs_Combined, deenergized_assets, REoptTimeSteps)
+    # Note: this function was generated with the assistance of AI.
+    # Fixes the power transfer of the de-energized assets to zero during the REoptTimeSteps input into the function. 
+    for p in REoptInputs_Combined
+        node = lowercase(string(p.s.site.node))
+        if !haskey(deenergized_assets, node)
+            continue
+        end
+        _n = "_"*string(p.s.site.node)
+
+        for asset in deenergized_assets[node]
+            for ts in REoptTimeSteps
+                if asset in p.techs.all
+                    @constraint(m, m[Symbol("dvRatedProduction"*_n)][asset, ts] == 0)
+                elseif asset in p.s.storage.types.elec
+                    @constraint(m, m[Symbol("dvDischargeFromStorage"*_n)][asset, ts] == 0)
+                    @constraint(m, m[Symbol("dvGridToStorage"*_n)][asset, ts] == 0)
+                    for t in p.techs.all
+                        @constraint(m, m[Symbol("dvProductionToStorage"*_n)][asset, t, ts] == 0)
+                    end
+                    for u in p.export_bins_by_storage[asset]
+                        @constraint(m, m[Symbol("dvStorageToGrid"*_n)][asset, u, ts] == 0)
+                    end
+                end
+            end
         end
     end
 end
@@ -2562,6 +2648,16 @@ function ApplyAdditionalEquipmentConstraints(Multinode_Inputs, REoptInputs_Combi
         end
     end
     
+    # De-energized generation and storage: the assets that the resilience scenarios list in "deenergized_energy_generation_and_storage" cannot transfer any power during the time steps of the scenario
+    for (scenario_name, scenario) in Multinode_Inputs.resilience_scenarios
+        deenergized_assets = DeenergizedGenerationAndStorageFromResilienceScenario(scenario)
+        if !isempty(deenergized_assets)
+            scenario_timesteps = FlattenTimeSteps(scenario["applicable_timesteps_in_optimization"])
+            print("\n Applying zero power transfer to the de-energized generation and storage of resilience scenario $(scenario_name): $(deenergized_assets)")
+            AddZeroPowerForDeenergizedGenerationAndStorage(m, REoptInputs_Combined, deenergized_assets, scenario_timesteps)
+        end
+    end
+    
     # Add switch operations to the model
         # Note: the switch capability in PMD is not used currently in this model, but the switch openings are modeling with these constraints
     if Multinode_Inputs.model_switches
@@ -3230,6 +3326,9 @@ function RunDataChecks(Multinode_Inputs,  REopt_dictionary)
 
     # Check the de-energized lines of the resilience scenarios
     CheckDeenergizedLines(Multinode_Inputs, data_eng)
+
+    # Check the de-energized generation and storage assets of the resilience scenarios
+    CheckDeenergizedGenerationAndStorage(Multinode_Inputs)
 
     # The substation line is used to link the facility meter node to the network, so it must be a line in the network (the names of the lines are lowercase)
     if !(lowercase(Multinode_Inputs.substation_line) in lowercase.(string.(keys(data_eng["line"]))))

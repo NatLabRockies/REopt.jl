@@ -104,6 +104,10 @@ function Multinode_ResilienceSimulator(resilience_scenario,DataDictionaryForEach
             AddVariablesresilienceSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, n)           
             AddConstraintsresilienceSimulator(Multinode_Inputs, pm.model, TimeSteps, DataDictionaryForEachNode, resilienceLength_TimeSteps_Input, n, i)
         end 
+
+        if "deenergized_energy_generation_and_storage" in keys(resilience_scenario)
+            AddConstraintsForDeenergizedGenerationAndStorage(pm.model, resilience_scenario, NodeList, resilienceLength_TimeSteps_Input)
+        end
                 
         if Multinode_Inputs.model_type == "PowerModelsDistribution"
             if cached_pmd_info === nothing
@@ -645,6 +649,33 @@ function AddConstraintsForDeenergizedTransformers(pm, Multinode_Inputs, resilien
     # Note: this function was generated with the assistance of AI.
     AddZeroPowerForDeenergizedTransformers(Multinode_Inputs, pm, data_eng, DeenergizedTransformersFromResilienceScenario(resilience_scenario), collect(1:resilienceLength_TimeSteps_Input); 
                                            ResilienceSimulator=true, ResilienceEventLength_Timesteps=resilienceLength_TimeSteps_Input)
+end
+
+
+function AddConstraintsForDeenergizedGenerationAndStorage(m, resilience_scenario, NodeList, resilienceLength_TimeSteps_Input)
+    # Note: this function was generated with the assistance of AI.
+
+    deenergized_assets = DeenergizedGenerationAndStorageFromResilienceScenario(resilience_scenario)
+    
+    for n in NodeList
+        for asset in get(deenergized_assets, lowercase(n), String[])
+            for ts in 1:resilienceLength_TimeSteps_Input
+                if asset == "PV"
+                    @constraint(m, m[Symbol("dvPVToLoad_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvPVToBat_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvPVToGrid_"*n)][ts] == 0)
+                elseif asset == "Generator"
+                    @constraint(m, m[Symbol("dvGenToLoad_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvGenToGrid_"*n)][ts] == 0)
+                elseif asset == "ElectricStorage"
+                    @constraint(m, m[Symbol("dvBatToLoad_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvBatToGrid_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvPVToBat_"*n)][ts] == 0)
+                    @constraint(m, m[Symbol("dvGridToBat_"*n)][ts] == 0)
+                end
+            end
+        end
+    end
 end
 
 
