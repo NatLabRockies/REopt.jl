@@ -24,6 +24,12 @@ Classify the change according to the following categories:
     ### Deprecated
     ### Removed
 
+## max-import-export
+### Added
+- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These inputs can be scalars (single limit applied across the year) or timeseries limits. These inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**. 
+### Removed 
+- Removed **MPCLimit** input key and sub-keys **grid_draw_limit_kw_by_time_step** and **export_limit_kw_by_time_step**. Users should now use **ElectricUtility.grid_import_limit_kw** and **ElectricUtility.grid_export_limit_kw** instead. 
+
 ## v1.1.0
 ### Added
 - `src/core/chp.jl`: optional dual-fuel **CHP** inputs. A second fuel is set with **fuel2_type**, **fuel2_cost_per_mmbtu**, **fuel2_cost_escalation_rate_fraction**, **fuel2_renewable_energy_fraction** and **fuel2_emissions_factor_lb_{CO2,NOx,SO2,PM25}_per_mmbtu**. It is used either to top up a limited fuel 1, with **fuel_max_period** (`"hour"`, `"day"`, `"week"` or `"month"`) and **fuel_max_mmbtu_per_period**, or in place of fuel 1 from **fuel2_switch_start_year** on. **fuel_max_period** without a fuel 2 is a cap on the CHP fuel use. `"custom"` is now an allowed **fuel_type** and **fuel2_type**, with the escalation rate and emissions factors provided as inputs (the renewable fraction defaults to 0.0).

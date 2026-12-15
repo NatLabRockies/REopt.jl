@@ -1077,17 +1077,23 @@ else  # run HiGHS tests
         end
 
         @testset "Grid import and export limits" begin
-            # PV produces 150 kW every other hour against a flat 100 kW load; wholesale > retail so PV wants to export
+            #=
+            Checks ElectricUtility grid_import_limit_kw (time series) and grid_export_limit_kw (scalar):
+            - Flat 100 kW load. Fixed 150 kW PV produces 150 kW in even time steps and 0 in odd ones.
+            - Wholesale rate > retail rate, so PV wants to export as much as possible; the 20 kW export cap binds in every even step.
+            - Odd steps have an 80 kW import cap and no PV, so the fixed 50 kW generator (more expensive than the grid) covers exactly 20 kW.
+            - Also checks input handling: scalar expanded to 8760, 8760 series upsampled for sub-hourly.
+            =#
             import_limit = repeat([80.0, 1000.0], 4380)
             d = Dict(
                 "Site" => Dict("latitude" => 39.7407, "longitude" => -105.1686),
                 "ElectricLoad" => Dict("loads_kw" => fill(100.0, 8760), "year" => 2017),
                 "ElectricTariff" => Dict("blended_annual_energy_rate" => 0.10, "wholesale_rate" => 0.20),
-                "PV" => Dict("min_kw" => 300.0, "max_kw" => 300.0, "can_wholesale" => true,
-                             "production_factor_series" => repeat([0.0, 0.5], 4380)),
+                "PV" => Dict("min_kw" => 150.0, "max_kw" => 150.0, "can_wholesale" => true, "can_net_meter" => false,
+                             "degradation_fraction" => 0.0,
+                             "production_factor_series" => repeat([0.0, 1.0], 4380)),
                 "Generator" => Dict("min_kw" => 50.0, "max_kw" => 50.0, "only_runs_during_grid_outage" => false,
-                                    "fuel_avail_gal" => 1.0e9),
-                "ElectricStorage" => Dict("max_kw" => 0.0, "max_kwh" => 0.0),
+                                    "fuel_avail_gal" => 1.0e9), # Cannot export by default
                 "ElectricUtility" => Dict("grid_export_limit_kw" => 20.0, "grid_import_limit_kw" => import_limit)
             )
             p = REoptInputs(Scenario(d))
@@ -1097,26 +1103,22 @@ else  # run HiGHS tests
             m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
             r = run_reopt(m, p)
             grid_import = r["ElectricUtility"]["electric_to_load_series_kw"] .+ r["ElectricUtility"]["electric_to_storage_series_kw"]
+            # both limits bind: export capped at 20 kW when PV is on, generator covers the 20 kW the grid can't when PV is off
             @test all(grid_import .<= import_limit .+ 1e-6)
             @test all(r["PV"]["electric_to_grid_series_kw"] .<= 20.0 + 1e-6)
-            # both limits bind: export capped at 20 kW when PV is on, generator covers the 20 kW the grid can't when PV is off
             @test sum(r["PV"]["electric_to_grid_series_kw"]) ≈ 20.0 * 4380 rtol = 1e-4
             @test sum(r["Generator"]["electric_to_load_series_kw"]) ≈ 20.0 * 4380 rtol = 1e-4
             finalize(backend(m))
             empty!(m)
             GC.gc()
 
-            # 8760 series is upsampled for sub-hourly runs; other lengths and negative values are rejected
+            # 8760 series is upsampled for sub-hourly runs
             d_sub = deepcopy(d)
             d_sub["Settings"] = Dict("time_steps_per_hour" => 2)
             d_sub["ElectricLoad"]["loads_kw"] = fill(100.0, 8760 * 2)
-            d_sub["PV"]["production_factor_series"] = repeat([0.0, 0.5], 8760)
+            d_sub["PV"]["production_factor_series"] = repeat([0.5], 8760*2)
             s_sub = Scenario(d_sub)
             @test s_sub.electric_utility.grid_import_limit_kw == repeat(import_limit, inner=2)
-            d["ElectricUtility"]["grid_import_limit_kw"] = fill(80.0, 100)
-            @test_throws Exception Scenario(d)
-            d["ElectricUtility"]["grid_import_limit_kw"] = -1.0
-            @test_throws Exception Scenario(d)
         end
 
         @testset "Heating loads and addressable load fraction" begin

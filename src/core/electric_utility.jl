@@ -163,7 +163,7 @@ struct ElectricUtility
         # Inputs for ElectricUtility
         net_metering_limit_kw::Real = 0, # Upper limit on the total capacity of technologies that can participate in net metering agreement.
         interconnection_limit_kw::Real = 1.0e9,
-        transmission_limit_kw::Real = 1.0e9, #Upper limit on purchases from or exports to the grid
+        transmission_limit_kw::Real = 1.0e9, #Upper limit on purchases from or exports to the grid. If simultaneous export/import is allowed, this limit applies to the combined import and export. Can use grid_import and grid_export limits to separately limit these or apply a timeseries limit.
         allow_simultaneous_export_import::Bool=true,  # if true the site has two meters (in effect)
         grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[],
         grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[],
