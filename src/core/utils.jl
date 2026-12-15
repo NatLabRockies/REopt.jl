@@ -183,6 +183,13 @@ function dictkeys_tosymbols(d::Dict)
                 throw(@error("Unable to convert $k to an Array{Real, 1}"))
             end
         end
+        if k in ["grid_import_limit_kw", "grid_export_limit_kw"] && v isa AbstractArray
+            try
+                v = convert(Array{Real, 1}, v)
+            catch
+                throw(@error("Unable to convert $k to an Array{Real, 1}"))
+            end
+        end
         if k in [
             "blended_doe_reference_names",
             "blended_industrial_reference_names"

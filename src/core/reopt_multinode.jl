@@ -210,6 +210,13 @@ function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}})
     
         if !isempty(p.s.electric_tariff.export_bins)
             add_export_constraints(m, p; _n=_n)
+            if !isempty(p.s.electric_utility.grid_export_limit_kw)
+                add_grid_export_limit_constraints(m, p; _n=_n)
+            end
+        end
+
+        if !isempty(p.s.electric_utility.grid_import_limit_kw)
+            add_grid_import_limit_constraints(m, p; _n=_n)
         end
     
         if !isempty(p.s.electric_tariff.monthly_demand_rates)
