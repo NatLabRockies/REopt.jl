@@ -2104,6 +2104,27 @@ else  # run HiGHS tests
                 @test p.s.electric_tariff.energy_tier_limits[6, 2] ≈ 1.0e10 atol = 1.0
             end
 
+            @testset "URDB sell rates with energy tiers" begin
+                # Sell rates on a tiered URDB rate used to add a time x tier matrix to the wholesale
+                # rate vector, which threw a DimensionMismatch. The WHL rate should be a vector that
+                # uses the sell rates of the tier with the lowest energy rate (tier 2 here).
+                d = JSON.parsefile("./scenarios/no_techs.json")
+                urdb = JSON.parsefile("./scenarios/multi_tier_urdb_response.json")
+                urdb["energyratestructure"][1][1]["sell"] = 0.03
+                urdb["energyratestructure"][2][1]["sell"] = 0.04
+                urdb["energyratestructure"][2][2]["sell"] = 0.02
+                urdb["energyratestructure"][3][1]["sell"] = 0.05
+                d["ElectricTariff"] = Dict("urdb_response" => urdb)
+                s = Scenario(d)
+                whl = s.electric_tariff.export_rates[:WHL]
+                @test whl isa AbstractVector
+                @test length(whl) == 8760
+                @test any(x -> x ≈ -0.02, whl)
+                @test !any(x -> x ≈ -0.04, whl)
+                @test minimum(whl) ≈ -0.05
+                @test maximum(whl) ≈ -0.02
+            end
+
             @testset "Tiered TOU Demand" begin
                 data = JSON.parsefile("./scenarios/tiered_tou_demand.json")
                 model = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))

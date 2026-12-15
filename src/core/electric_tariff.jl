@@ -321,7 +321,8 @@ function ElectricTariff(;
     =#
     whl_rate = create_export_rate(wholesale_rate, length(energy_rates[:,1]), time_steps_per_hour) 
     if !isnothing(u) && sum(u.sell_rates) < 0
-        whl_rate += u.sell_rates
+        # u.sell_rates has one column per energy tier; use the same tier as the NEM rate
+        whl_rate += u.sell_rates[:, get_tier_with_lowest_energy_rate(u)]
     end
     exc_rate = create_export_rate(export_rate_beyond_net_metering_limit, length(energy_rates[:,1]), time_steps_per_hour)
     
