@@ -130,6 +130,10 @@ function BAUScenario(s::Scenario)
     in the BAUScenario
     =#
     site = bau_site(s.site)
+    # Don't constrain import or export limits in the BAU scenario
+    electric_utility = deepcopy(s.electric_utility)
+    empty!(electric_utility.grid_import_limit_kw)
+    empty!(electric_utility.grid_export_limit_kw)
 
     chps = CHP[]
     for chp in s.chps
@@ -148,7 +152,7 @@ function BAUScenario(s::Scenario)
         storage, 
         s.electric_tariff, 
         elec_load, 
-        s.electric_utility, 
+        electric_utility, 
         financial,
         generator,
         s.dhw_load,
