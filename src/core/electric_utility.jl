@@ -389,10 +389,11 @@ struct ElectricUtility
 end
 
 function grid_limit_series(limit::Union{Real,Array{<:Real,1}}, name::String, time_steps_per_hour::Int, is_MPC::Bool)
-    if is_MPC
-        throw(@error("ElectricUtility input $(name) is not used in MPC. Use the Limits inputs grid_draw_limit_kw_by_time_step or export_limit_kw_by_time_step instead."))
-    elseif any(limit .< 0)
+    if any(limit .< 0)
         throw(@error("ElectricUtility input $(name) must be non-negative."))
+    elseif is_MPC
+        # MPCScenario expands scalars and checks length against the MPC horizon
+        return Float64.(limit)
     elseif length(limit) == 1
         return fill(Float64(first(limit)), 8760*time_steps_per_hour)
     elseif length(limit) == 8760*time_steps_per_hour

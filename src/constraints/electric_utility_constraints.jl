@@ -6,17 +6,18 @@ function add_grid_import_limit_constraints(m, p; _n="")
     )
 end
 
-function add_grid_export_limit_constraints(m, p; _n="")
-    m[Symbol("GridExportLimitCon"*_n)] = @constraint(m, [ts in p.time_steps_with_grid],
-        sum(m[Symbol("dvProductionToGrid"*_n)][t, u, ts] for t in p.techs.elec, u in p.export_bins_by_tech[t])
-        + sum(m[Symbol("dvStorageToGrid"*_n)][b, u, ts] for b in p.s.storage.types.elec, u in p.export_bins_by_storage[b])
-        <= p.s.electric_utility.grid_export_limit_kw[ts]
-    )
-end
-
 function add_export_constraints(m, p; _n="")
 
-    ## Imports and Exports must be no greater than the transmission limit
+    # Constrain grid export
+    if !isempty(p.s.electric_utility.grid_export_limit_kw)
+        m[Symbol("GridExportLimitCon"*_n)] = @constraint(m, [ts in p.time_steps_with_grid],
+            sum(m[Symbol("dvProductionToGrid"*_n)][t, u, ts] for t in p.techs.elec, u in p.export_bins_by_tech[t])
+            + sum(m[Symbol("dvStorageToGrid"*_n)][b, u, ts] for b in p.s.storage.types.elec, u in p.export_bins_by_storage[b])
+            <= p.s.electric_utility.grid_export_limit_kw[ts]
+        )
+    end
+    
+    ## Imports plus Exports must be no greater than the transmission limit
     m[Symbol("ImportExportLimitCon"*_n)] = @constraint(m, [ts in p.time_steps_with_grid],
     sum(m[Symbol("dvProductionToGrid"*_n)][t, u, ts] for t in p.techs.elec, u in p.export_bins_by_tech[t])
         + sum(m[Symbol("dvStorageToGrid"*_n)][b, u, ts] for b in p.s.storage.types.elec, u in p.export_bins_by_storage[b])

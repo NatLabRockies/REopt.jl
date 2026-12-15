@@ -178,7 +178,6 @@ function dictkeys_tosymbols(d::Dict)
             "blended_doe_reference_percents",
             "blended_industrial_reference_percents",
             "coincident_peak_load_charge_per_kw",
-            "grid_draw_limit_kw_by_time_step", "export_limit_kw_by_time_step",
             "outage_probabilities",
             "renewable_energy_fraction_series",
             "heating_cop_reference",
