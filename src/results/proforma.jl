@@ -239,6 +239,10 @@ function proforma_results(p::REoptInputs, d::Dict)
         end
     end  
 
+    # Other annual costs are owner O&M; other capital costs (in initial_capital_costs) are depreciated straight-line
+    m.om_series += escalate_om(-1 * p.s.financial.other_annual_costs)
+    m.total_depreciation += repeat([p.s.financial.other_capital_costs / years], years)
+
     # Optimal Case calculations
     electricity_bill_series = escalate_elec(d["ElectricTariff"]["year_one_bill_before_tax"])
     export_credit_series = escalate_elec(-d["ElectricTariff"]["year_one_export_benefit_before_tax"])

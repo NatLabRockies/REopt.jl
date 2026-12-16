@@ -18,8 +18,8 @@
     microgrid_upgrade_cost_fraction::Real = 0.0
     macrs_five_year::Array{Float64,1} = [0.2, 0.32, 0.192, 0.1152, 0.1152, 0.0576],  # IRS pub 946
     macrs_seven_year::Array{Float64,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
-    offgrid_other_capital_costs::Real = 0.0, # only applicable when `off_grid_flag` is true. Straight-line depreciation is applied to this capex cost, reducing taxable income.
-    offgrid_other_annual_costs::Real = 0.0 # only applicable when `off_grid_flag` is true. Considered tax deductible for owner. Costs are per year.
+    other_capital_costs::Real = 0.0, # Additional up-front capital cost, not applied in the BAU case. Straight-line depreciation is applied to this capex cost, reducing taxable income.
+    other_annual_costs::Real = 0.0 # Additional annual cost, not applied in the BAU case. Escalated at om_cost_escalation_rate_fraction and considered tax deductible for owner. Costs are per year.
     min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # minimum up-front capital cost for all technologies, excluding replacement costs and incentives.
     max_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # maximum up-front capital cost for all technologies, excluding replacement costs and incentives.
     # Emissions cost inputs
@@ -62,8 +62,8 @@ mutable struct Financial
     microgrid_upgrade_cost_fraction::Float64
     macrs_five_year::Array{Float64,1}
     macrs_seven_year::Array{Float64,1}
-    offgrid_other_capital_costs::Float64
-    offgrid_other_annual_costs::Float64
+    other_capital_costs::Float64
+    other_annual_costs::Float64
     min_initial_capital_costs_before_incentives::Union{Nothing,Real}
     max_initial_capital_costs_before_incentives::Union{Nothing,Real}
     CO2_cost_per_tonne::Float64
@@ -99,8 +99,11 @@ mutable struct Financial
         microgrid_upgrade_cost_fraction::Real = 0.0,
         macrs_five_year::Array{<:Real,1} = [0.2, 0.32, 0.192, 0.1152, 0.1152, 0.0576],  # IRS pub 946
         macrs_seven_year::Array{<:Real,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
-        offgrid_other_capital_costs::Real = 0.0, # only applicable when `off_grid_flag` is true. Straight-line depreciation is applied to this capex cost, reducing taxable income.
-        offgrid_other_annual_costs::Real = 0.0, # only applicable when `off_grid_flag` is true. Considered tax deductible for owner.
+        other_capital_costs::Real = 0.0, # Straight-line depreciation is applied to this capex cost, reducing taxable income.
+        other_annual_costs::Real = 0.0, # Considered tax deductible for owner.
+        # TODO: remove deprecated offgrid_other_* inputs
+        offgrid_other_capital_costs::Union{Nothing,Real} = nothing,
+        offgrid_other_annual_costs::Union{Nothing,Real} = nothing,
         min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing,
         max_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing,
         # Emissions cost inputs
@@ -126,10 +129,13 @@ mutable struct Financial
             microgrid_upgrade_cost_fraction = 0.0
         end
 
-        if !off_grid_flag && (offgrid_other_capital_costs != 0.0 || offgrid_other_annual_costs != 0.0)
-            @warn "offgrid_other_capital_costs and offgrid_other_annual_costs are only applied when `off_grid_flag` is true. Setting these inputs to 0.0 for this grid-connected analysis."
-            offgrid_other_capital_costs = 0.0
-            offgrid_other_annual_costs = 0.0
+        if !isnothing(offgrid_other_capital_costs)
+            @warn "Financial input offgrid_other_capital_costs is deprecated and will be removed in a future release. Use other_capital_costs instead."
+            other_capital_costs = offgrid_other_capital_costs
+        end
+        if !isnothing(offgrid_other_annual_costs)
+            @warn "Financial input offgrid_other_annual_costs is deprecated and will be removed in a future release. Use other_annual_costs instead."
+            other_annual_costs = offgrid_other_annual_costs
         end
 
         if !third_party_ownership
@@ -198,8 +204,8 @@ mutable struct Financial
             microgrid_upgrade_cost_fraction,
             macrs_five_year,
             macrs_seven_year,
-            offgrid_other_capital_costs,
-            offgrid_other_annual_costs,
+            other_capital_costs,
+            other_annual_costs,
             min_initial_capital_costs_before_incentives,
             max_initial_capital_costs_before_incentives,
             CO2_cost_per_tonne,

@@ -2770,14 +2770,14 @@ else  # run HiGHS tests
 
             # Test outputs
             @test r["ElectricUtility"]["annual_energy_supplied_kwh"] ≈ 0 # no interaction with grid
-            @test r["Financial"]["lifecycle_offgrid_other_capital_costs"] ≈ 2617.092 atol = 0.01 # Check straight line depreciation calc
+            @test r["Financial"]["lifecycle_other_capital_costs"] ≈ 2617.092 atol = 0.01 # Check straight line depreciation calc
             @test sum(r["ElectricLoad"]["offgrid_annual_oper_res_provided_series_kwh"]) >= sum(r["ElectricLoad"]["offgrid_annual_oper_res_required_series_kwh"]) # OR provided >= required
             @test r["ElectricLoad"]["offgrid_load_met_fraction"] >= scen.electric_load.min_load_met_annual_fraction
             @test r["PV"]["size_kw"] ≈ 5050.0
             f = r["Financial"]
             @test f["lifecycle_generation_tech_capital_costs"] + f["lifecycle_storage_capital_costs"] + f["lifecycle_om_costs_after_tax"] +
                   f["lifecycle_fuel_costs_after_tax"] + f["lifecycle_chp_standby_cost_after_tax"] + f["lifecycle_elecbill_after_tax"] +
-                  f["lifecycle_offgrid_other_annual_costs_after_tax"] + f["lifecycle_offgrid_other_capital_costs"] +
+                  f["lifecycle_other_annual_costs_after_tax"] + f["lifecycle_other_capital_costs"] +
                   f["lifecycle_outage_cost"] + f["lifecycle_MG_upgrade_and_fuel_cost"] -
                   f["lifecycle_production_incentive_after_tax"] ≈ f["lcc"] atol = 1.0
 
@@ -2799,11 +2799,11 @@ else  # run HiGHS tests
             @test r["Generator"]["annual_energy_produced_kwh"] ≈ 99.0
             @test r["Generator"]["year_one_fuel_cost_before_tax"] ≈ 22.57
             @test r["Generator"]["lifecycle_fuel_cost_after_tax"] ≈ 205.35
-            other_offgrid_capex_before_tax = post["Financial"]["offgrid_other_capital_costs"]
-            other_offgrid_capex_after_tax = value(m[Symbol("OffgridOtherCapexAfterDepr")])
-            @test r["Financial"]["initial_capital_costs"] ≈ 100 * (700) + other_offgrid_capex_before_tax
-            @test r["Financial"]["lifecycle_capital_costs"] ≈ 100 * (700 + 324.235442 * (1 - 0.26)) + other_offgrid_capex_after_tax atol = 0.1 # replacement in yr 10 is considered tax deductible
-            @test r["Financial"]["initial_capital_costs_after_incentives"] ≈ 700 * 100 + other_offgrid_capex_after_tax atol = 0.1
+            other_capex_before_tax = post["Financial"]["other_capital_costs"]
+            other_capex_after_tax = value(m[Symbol("OtherCapexAfterDepr")])
+            @test r["Financial"]["initial_capital_costs"] ≈ 100 * (700) + other_capex_before_tax
+            @test r["Financial"]["lifecycle_capital_costs"] ≈ 100 * (700 + 324.235442 * (1 - 0.26)) + other_capex_after_tax atol = 0.1 # replacement in yr 10 is considered tax deductible
+            @test r["Financial"]["initial_capital_costs_after_incentives"] ≈ 700 * 100 + other_capex_after_tax atol = 0.1
             @test r["Financial"]["replacements_future_cost_after_tax"] ≈ 700 * 100
             @test r["Financial"]["replacements_present_cost_after_tax"] ≈ 100 * (324.235442 * (1 - 0.26)) atol = 0.1
             generator_hours_runtime = sum(x -> x > 0, r["Generator"]["electric_to_load_series_kw"]) + sum(x -> x > 0, r["Generator"]["electric_to_storage_series_kw"])
@@ -2845,7 +2845,7 @@ else  # run HiGHS tests
             f = results["Financial"]
             @test f["lifecycle_generation_tech_capital_costs"] + f["lifecycle_storage_capital_costs"] + f["lifecycle_om_costs_after_tax"] +
                   f["lifecycle_fuel_costs_after_tax"] + f["lifecycle_chp_standby_cost_after_tax"] + f["lifecycle_elecbill_after_tax"] +
-                  f["lifecycle_offgrid_other_annual_costs_after_tax"] + f["lifecycle_offgrid_other_capital_costs"] +
+                  f["lifecycle_other_annual_costs_after_tax"] + f["lifecycle_other_capital_costs"] +
                   f["lifecycle_outage_cost"] + f["lifecycle_MG_upgrade_and_fuel_cost"] -
                   f["lifecycle_production_incentive_after_tax"] ≈ f["lcc"] atol = 1.0
 

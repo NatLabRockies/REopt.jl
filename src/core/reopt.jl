@@ -264,7 +264,6 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
     m[:TotalProductionIncentive] = 0
 	m[:dvComfortLimitViolationCost] = 0.0
 	m[:TotalCHPStandbyCharges] = 0
-	m[:OffgridOtherCapexAfterDepr] = 0.0
     m[:GHPCapCosts] = 0.0
     m[:GHPOMCosts] = 0.0
 	m[:AvoidedCapexByGHP] = 0.0
@@ -500,11 +499,10 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	add_lifecycle_emissions_calcs(m,p)
 	add_emissions_constraints(m,p)
 	
-	if p.s.settings.off_grid_flag
-		offgrid_other_capex_depr_savings = get_offgrid_other_capex_depreciation_savings(p.s.financial.offgrid_other_capital_costs, 
-			p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
-		m[:OffgridOtherCapexAfterDepr] = p.s.financial.offgrid_other_capital_costs - offgrid_other_capex_depr_savings 
-	end
+	other_capex_depr_savings = get_other_capex_depreciation_savings(p.s.financial.other_capital_costs, 
+		p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
+	m[:OtherCapexAfterDepr] = p.third_party_factor * (p.s.financial.other_capital_costs - other_capex_depr_savings)
+	m[:OtherAnnualCostsAfterTax] = p.third_party_factor * p.s.financial.other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction)
 
 	for b in p.s.storage.types.elec
 		if p.s.storage.attr[b].model_degradation
@@ -544,11 +542,11 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
         # Subtract Incentives, which are taxable
 		m[:TotalProductionIncentive] * (1 - p.s.financial.owner_tax_rate_fraction) + 
 
-		# Additional annual costs, tax deductible for owner (only applies when `off_grid_flag` is true)
-		p.s.financial.offgrid_other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction) +
+		# Additional annual costs, tax deductible for owner
+		m[:OtherAnnualCostsAfterTax] +
 
-		# Additional capital costs, depreciable (only applies when `off_grid_flag` is true)
-		m[:OffgridOtherCapexAfterDepr] -
+		# Additional capital costs, depreciable
+		m[:OtherCapexAfterDepr] -
 
 		# Subtract capital expenditures avoided by inclusion of GHP and residual present value of GHX.
 		m[:AvoidedCapexByGHP] - m[:ResidualGHXCapCost] - 
