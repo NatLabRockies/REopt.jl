@@ -26,7 +26,11 @@ Classify the change according to the following categories:
 
 ## max-import-export
 ### Added
-- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These inputs can be scalars (single limit applied across the year) or timeseries limits. These inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**. 
+- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These inputs can be scalars (single limit applied across the year) or timeseries limits. These inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**.
+- **ElectricUtility** input **apply_grid_limits_in_bau** (defaults to True) to provide the option to ignore the grid limits in the BAU case. This may be useful for avoiding infeasibilities in the BAU case, but users should consider the implications of applying different constraints to BAU vs. optimized runs. 
+### Fixed
+- `src/core/reopt.jl`, `src/core/bau_inputs.jl`: when **Site** **CO2_emissions_reduction_min_fraction** or **CO2_emissions_reduction_max_fraction** is set and **grid_import_limit_kw** applies in the BAU case, the BAU case is now solved before the optimal case and **bau_emissions_lb_CO2_per_year** and **bau_grid_emissions_lb_CO2_per_year** are taken from the BAU dispatch. The previous estimate assumed uncapped grid supply and missed generation forced by the import limit, which gave an incorrect CO2 baseline.
+- `src/core/bau_inputs.jl`: the BAU case now uses the existing **Generator** CO2, NOx, SO2 and PM2.5 emissions factors. They were previously zero, so BAU emissions results left out existing generator fuel burn.
 ### Removed 
 - Removed **MPCLimit** input key and sub-keys **grid_draw_limit_kw_by_time_step** and **export_limit_kw_by_time_step**. Users should now use **ElectricUtility.grid_import_limit_kw** and **ElectricUtility.grid_export_limit_kw** instead. 
 

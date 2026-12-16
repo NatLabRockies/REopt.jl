@@ -140,8 +140,17 @@ function run_reopt(ms::AbstractArray{T, 1}, p::REoptInputs) where T <: JuMP.Abst
 		bau_inputs = BAUInputs(p)
 		inputs = ((ms[1], bau_inputs), (ms[2], p))
 		rs = Any[0, 0]
-		Threads.@threads for i = 1:2
-			rs[i] = run_reopt(inputs[i])
+		if bau_emissions_require_dispatch(p, bau_inputs)
+			# The optimal CO2 constraints need the BAU baseline from the import-capped BAU dispatch
+			rs[1] = run_reopt(inputs[1])
+			if typeof(rs[1]) <: Dict && rs[1]["status"] != "error"
+				update_bau_emissions_from_dispatch!(p, bau_inputs, ms[1])
+				rs[2] = run_reopt(inputs[2])
+			end
+		else
+			Threads.@threads for i = 1:2
+				rs[i] = run_reopt(inputs[i])
+			end
 		end
 		if typeof(rs[1]) <: Dict && typeof(rs[2]) <: Dict && rs[1]["status"] != "error" && rs[2]["status"] != "error"
 			# TODO when a model is infeasible the JuMP.Model is returned from run_reopt (and not the results Dict)

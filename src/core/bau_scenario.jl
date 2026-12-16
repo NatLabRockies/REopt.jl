@@ -132,11 +132,11 @@ function BAUScenario(s::Scenario)
     site = bau_site(s.site)
 
     electric_utility = s.electric_utility
-    if !s.electric_utility.apply_grid_limits_in_bau
+    if !s.electric_utility.apply_grid_limits_in_bau # Remove bau constraints
         electric_utility = deepcopy(s.electric_utility)
         empty!(electric_utility.grid_import_limit_kw)
         empty!(electric_utility.grid_export_limit_kw)
-    else
+    else # Give warning if likely infeasible
         import_limit = electric_utility.grid_import_limit_kw
         if !isempty(import_limit)
             n_exceeded = count(elec_load.loads_kw .> import_limit)
