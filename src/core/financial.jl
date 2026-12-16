@@ -20,6 +20,8 @@
     macrs_seven_year::Array{Float64,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
     other_capital_costs::Real = 0.0, # Additional up-front capital cost, not applied in the BAU case. Straight-line depreciation is applied to this capex cost, reducing taxable income.
     other_annual_costs::Real = 0.0 # Additional annual cost, not applied in the BAU case. Escalated at om_cost_escalation_rate_fraction and considered tax deductible for owner. Costs are per year.
+    other_capital_costs_bau::Real = 0.0 # Like other_capital_costs, but applied in the BAU case only.
+    other_annual_costs_bau::Real = 0.0 # Like other_annual_costs, but applied in the BAU case only.
     min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # minimum up-front capital cost for all technologies, excluding replacement costs and incentives.
     max_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # maximum up-front capital cost for all technologies, excluding replacement costs and incentives.
     # Emissions cost inputs
@@ -64,6 +66,8 @@ mutable struct Financial
     macrs_seven_year::Array{Float64,1}
     other_capital_costs::Float64
     other_annual_costs::Float64
+    other_capital_costs_bau::Float64
+    other_annual_costs_bau::Float64
     min_initial_capital_costs_before_incentives::Union{Nothing,Real}
     max_initial_capital_costs_before_incentives::Union{Nothing,Real}
     CO2_cost_per_tonne::Float64
@@ -101,6 +105,8 @@ mutable struct Financial
         macrs_seven_year::Array{<:Real,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
         other_capital_costs::Real = 0.0, # Straight-line depreciation is applied to this capex cost, reducing taxable income.
         other_annual_costs::Real = 0.0, # Considered tax deductible for owner.
+        other_capital_costs_bau::Real = 0.0,
+        other_annual_costs_bau::Real = 0.0,
         # TODO: remove deprecated offgrid_other_* inputs
         offgrid_other_capital_costs::Union{Nothing,Real} = nothing,
         offgrid_other_annual_costs::Union{Nothing,Real} = nothing,
@@ -136,6 +142,10 @@ mutable struct Financial
         if !isnothing(offgrid_other_annual_costs)
             @warn "Financial input offgrid_other_annual_costs is deprecated and will be removed in a future release. Use other_annual_costs instead."
             other_annual_costs = offgrid_other_annual_costs
+        end
+
+        if off_grid_flag && (other_capital_costs_bau != 0.0 || other_annual_costs_bau != 0.0)
+            @warn "other_capital_costs_bau and other_annual_costs_bau are not applied when `off_grid_flag` is true because there is no BAU case."
         end
 
         if !third_party_ownership
@@ -206,6 +216,8 @@ mutable struct Financial
             macrs_seven_year,
             other_capital_costs,
             other_annual_costs,
+            other_capital_costs_bau,
+            other_annual_costs_bau,
             min_initial_capital_costs_before_incentives,
             max_initial_capital_costs_before_incentives,
             CO2_cost_per_tonne,

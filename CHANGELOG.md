@@ -26,9 +26,10 @@ Classify the change according to the following categories:
 
 ## max-import-export
 ### Added
-- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These inputs can be scalars (single limit applied across the year) or timeseries limits. These inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**.
-- **ElectricUtility** input **apply_grid_limits_in_bau** (defaults to True) to provide the option to ignore the grid limits in the BAU case. This may be useful for avoiding infeasibilities in the BAU case, but users should consider the implications of applying different constraints to BAU vs. optimized runs. 
+- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These can be scalars (single limit applied across the year) or timeseries limits. The inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**.
+- **ElectricUtility** input **apply_grid_limits_in_bau** (defaults to True) provides the option to ignore the grid limits in the BAU case. 
 - `src/results/financial.jl`: **Financial** outputs **year_one_other_annual_costs_before_tax** and **year_one_other_annual_costs_after_tax**.
+- `src/core/financial.jl`: **Financial** inputs **other_capital_costs_bau** and **other_annual_costs_bau**, which are applied in the BAU case only and treated the same way as **other_capital_costs** and **other_annual_costs**.
 ### Changed
 - `src/core/financial.jl`: renamed **Financial** inputs **offgrid_other_capital_costs** to **other_capital_costs** and **offgrid_other_annual_costs** to **other_annual_costs**. They now apply to all runs, not only when **off_grid_flag** is true, and are not applied in the BAU case. Like other owner capital and O&M costs, they use the owner tax and discount rates and are multiplied by the third party factor in the objective. The old names still work with a deprecation warning.
 - `src/results/financial.jl`: renamed **Financial** outputs **lifecycle_offgrid_other_capital_costs** to **lifecycle_other_capital_costs** and **lifecycle_offgrid_other_annual_costs_after_tax** to **lifecycle_other_annual_costs_after_tax**. **year_one_total_operating_cost_before_tax** and **year_one_total_operating_cost_after_tax** now include other annual costs.

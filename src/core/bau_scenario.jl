@@ -102,8 +102,8 @@ function BAUScenario(s::Scenario)
     financial = deepcopy(s.financial)
     financial.min_initial_capital_costs_before_incentives = nothing
     financial.max_initial_capital_costs_before_incentives = nothing
-    financial.other_capital_costs = 0.0
-    financial.other_annual_costs = 0.0
+    financial.other_capital_costs = financial.other_capital_costs_bau
+    financial.other_annual_costs = financial.other_annual_costs_bau
     
     t0, tf = s.electric_utility.outage_start_time_step, s.electric_utility.outage_end_time_step
     #=

@@ -242,6 +242,8 @@ function proforma_results(p::REoptInputs, d::Dict)
     # Other annual costs are owner O&M; other capital costs (in initial_capital_costs) are depreciated straight-line
     m.om_series += escalate_om(-1 * p.s.financial.other_annual_costs)
     m.total_depreciation += repeat([p.s.financial.other_capital_costs / years], years)
+    # BAU-only; BAU capex is already in lifecycle_capital_costs_bau (direct) or added to year zero below (third party)
+    other_annual_costs_series_bau = escalate_om(-1 * p.s.financial.other_annual_costs_bau)
 
     # Optimal Case calculations
     electricity_bill_series = escalate_elec(d["ElectricTariff"]["year_one_bill_before_tax"])
@@ -310,14 +312,14 @@ function proforma_results(p::REoptInputs, d::Dict)
         r["offtaker_annual_free_cashflows"] = append!([0.0], 
             electricity_bill_series + export_credit_series + m.fuel_cost_series + annual_income_from_host_series + m.om_series_bau + standby_charges_series
         )
-        r["offtaker_annual_free_cashflows_bau"] = append!([0.0], 
-            electricity_bill_series_bau + export_credit_series_bau + m.fuel_cost_series_bau + m.om_series_bau
+        r["offtaker_annual_free_cashflows_bau"] = append!([-1 * p.s.financial.other_capital_costs_bau], 
+            electricity_bill_series_bau + export_credit_series_bau + m.fuel_cost_series_bau + m.om_series_bau + other_annual_costs_series_bau
             )
 
     else  # get cumulative cashflow for offtaker
         electricity_bill_series_bau = escalate_elec(d["ElectricTariff"]["year_one_bill_before_tax_bau"])
         export_credit_series_bau = escalate_elec(-d["ElectricTariff"]["year_one_export_benefit_before_tax_bau"])
-        total_operating_expenses_bau = electricity_bill_series_bau + export_credit_series_bau + m.om_series_bau + m.fuel_cost_series_bau
+        total_operating_expenses_bau = electricity_bill_series_bau + export_credit_series_bau + m.om_series_bau + m.fuel_cost_series_bau + other_annual_costs_series_bau
         total_cash_incentives_bau = m.total_pbi_bau * (1 - p.s.financial.offtaker_tax_rate_fraction)
 
         if p.s.financial.offtaker_tax_rate_fraction > 0
