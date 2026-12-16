@@ -90,6 +90,16 @@ function MPCInputs(s::MPCScenario)
     ghp_options = 1:0
     heating_loads = Vector{String}()
 
+    # Grid import / export limits 
+    for (name, limit) in (("grid_import_limit_kw", s.electric_utility.grid_import_limit_kw),
+                          ("grid_export_limit_kw", s.electric_utility.grid_export_limit_kw))
+        if length(limit) == 1 && length(time_steps) > 1
+            append!(limit, fill(limit[1], length(time_steps) - 1)) # modifies scenario in place
+        elseif !isempty(limit) && length(limit) != length(time_steps)
+            throw(@error("ElectricUtility input $(name) must be a scalar or have the same length as ElectricLoad loads_kw ($(length(time_steps))); got length $(length(limit))."))
+        end
+    end
+
     MPCInputs(
         s,
         techs,

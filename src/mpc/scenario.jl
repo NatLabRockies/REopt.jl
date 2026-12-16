@@ -93,18 +93,7 @@ function MPCScenario(d::Dict)
     end
 
     if haskey(d, "ElectricUtility")
-        eu_dict = dictkeys_tosymbols(d["ElectricUtility"])
-        n_time_steps = length(electric_load.loads_kw)
-        for k in (:grid_import_limit_kw, :grid_export_limit_kw)
-            if haskey(eu_dict, k)
-                if eu_dict[k] isa Real
-                    eu_dict[k] = fill(eu_dict[k], n_time_steps)
-                elseif !isempty(eu_dict[k]) && length(eu_dict[k]) != n_time_steps
-                    throw(@error("ElectricUtility input $(k) must be a scalar or have the same length as ElectricLoad loads_kw ($(n_time_steps)); got length $(length(eu_dict[k]))."))
-                end
-            end
-        end
-        electric_utility = ElectricUtility(; eu_dict...)
+        electric_utility = ElectricUtility(; dictkeys_tosymbols(d["ElectricUtility"])...)
     else
         electric_utility = ElectricUtility()
     end
