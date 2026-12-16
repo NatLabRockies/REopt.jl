@@ -1,4 +1,42 @@
 # REopt®, Copyright (c) Alliance for Energy Innovation, LLC. See also https://github.com/NatLabRockies/REopt.jl/blob/master/LICENSE.
+"""
+    add_chp_gas_interconnection_constraints(m, p; _n="")
+
+Used by add_chp_constraints to model limits of the gas distribution system:
+- Each CHP's fuel use is limited to `gas_flow_limit_mmbtu_per_hour` (skipped for the default, effectively unlimited, value).
+- A single gas interconnection cost is incurred if any new CHP capacity is purchased. The binary `binGasInterconnection`
+  is forced to 1 whenever any CHP `dvPurchaseSize` is positive, and the cost is the largest `interconnection_cost` across CHPs.
+Defines `m[:GasInterconnectionCost]` (zero if no interconnection cost is input).
+"""
+function add_chp_gas_interconnection_constraints(m, p; _n="")
+    for t in p.techs.chp
+        gas_flow_limit = p.chp_params[t][:gas_flow_limit_mmbtu_per_hour]
+        if gas_flow_limit < CHP_NO_GAS_FLOW_LIMIT_MMBTU_PER_HOUR
+            # dvFuelUsage is in kWh per time step
+            @constraint(m, [ts in p.time_steps],
+                m[Symbol("dvFuelUsage"*_n)][t, ts] <= gas_flow_limit * KWH_PER_MMBTU * p.hours_per_time_step
+            )
+        end
+    end
+
+    interconnection_cost = maximum(p.chp_params[t][:interconnection_cost] for t in p.techs.chp)
+    if interconnection_cost > 0.0
+        @warn "Adding binary variable to model the CHP gas interconnection cost."
+        dv = "binGasInterconnection"*_n
+        m[Symbol(dv)] = @variable(m, binary=true, base_name=dv)
+        # Big-M uses the maximum new capacity that can be purchased for each CHP
+        @constraint(m, [t in p.techs.chp],
+            m[Symbol("dvPurchaseSize"*_n)][t] <= (p.max_sizes[t] - p.existing_sizes[t]) * m[Symbol(dv)]
+        )
+        m[Symbol("GasInterconnectionCost"*_n)] = @expression(m,
+            p.third_party_factor * interconnection_cost * m[Symbol(dv)]
+        )
+    else
+        m[Symbol("GasInterconnectionCost"*_n)] = 0.0
+    end
+    return nothing
+end
+
 function add_chp_fuel_burn_constraints(m, p; _n="")
     # Fuel cost. Dual-fuel CHPs (fuel switch or capacity-limited-with-fuel2_type) are excluded here
     # and their cost contributions are added by add_chp_dual_fuel_constraints instead, since they use
@@ -509,6 +547,7 @@ function add_chp_constraints(m, p; _n="")
 
     # These constraints are always needed
     add_chp_fuel_burn_constraints(m, p; _n=_n)
+    add_chp_gas_interconnection_constraints(m, p; _n=_n)
     add_chp_thermal_production_constraints(m, p; _n=_n)
     add_chp_rated_prod_constraint(m, p; _n=_n)
     

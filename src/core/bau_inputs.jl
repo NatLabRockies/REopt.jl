@@ -127,7 +127,9 @@ function BAUInputs(p::REoptInputs)
             :supplementary_firing_efficiency => chp.supplementary_firing_efficiency,
             :supplementary_firing_max_ratio => chp.supplementary_firing_max_ratio,
             :om_cost_per_kwh => chp.om_cost_per_kwh,
-            :ramp_rate_fraction_per_hour => chp.ramp_rate_fraction_per_hour
+            :ramp_rate_fraction_per_hour => chp.ramp_rate_fraction_per_hour,
+            :interconnection_cost => 0.0,  # the BAU has no new CHP capacity purchased
+            :gas_flow_limit_mmbtu_per_hour => chp.gas_flow_limit_mmbtu_per_hour
         )
     end
 

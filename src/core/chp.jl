@@ -3,6 +3,7 @@
 prime_movers = ["recip_engine", "micro_turbine", "combustion_turbine", "fuel_cell"]
 conflict_res_min_allowable_fraction_of_max = 0.25
 const CHP_FUEL_MAX_PERIODS = ["hour", "day", "week", "month"]
+const CHP_NO_GAS_FLOW_LIMIT_MMBTU_PER_HOUR = 1.0e9  # default gas_flow_limit_mmbtu_per_hour, which is treated as no limit
 const CHP_FUEL_TYPES = [FUEL_TYPES; "custom"]  # "custom" requires the user to provide the cost escalation rate and emissions factors (the renewable fraction defaults to 0.0)
 const CHP_CUSTOM_FUEL_INPUTS = [
     :fuel_cost_escalation_rate_fraction,
@@ -85,6 +86,8 @@ const CHP_CUSTOM_FUEL_INPUTS = [
     emissions_factor_lb_SO2_per_mmbtu::Float64 = FUEL_DEFAULTS["emissions_factor_lb_SO2_per_mmbtu"][fuel_type] # defaults based on fuel_type; required if fuel_type is "custom"
     emissions_factor_lb_PM25_per_mmbtu::Float64 = FUEL_DEFAULTS["emissions_factor_lb_PM25_per_mmbtu"][fuel_type] # defaults based on fuel_type; required if fuel_type is "custom"
     fuel_cost_escalation_rate_fraction::Union{Nothing, Float64} = nothing # Defaults to Financial.chp_fuel_cost_escalation_rate_fraction (sector-based); if input, Financial.chp_fuel_cost_escalation_rate_fraction is set to this value
+    interconnection_cost::Float64 = 0.0 # One-time gas interconnection cost in \$, incurred if any new CHP capacity is purchased. With multiple CHPs, a single interconnection is charged using the largest value input. Receives the same MACRS and ITC treatment as the CHP capital cost
+    gas_flow_limit_mmbtu_per_hour::Float64 = 1.0e9 # Maximum fuel flow (MMBtu/hr) to this CHP, to represent limits of the gas distribution system. The default is effectively unlimited
 
     # Dual-fuel CHP (optional): model a second fuel alongside fuel_type/fuel_cost_per_mmbtu ("fuel 1") using one of three mutually-exclusive modes
     fuel2_type::Union{Nothing, String} = nothing # "restrict_to": ["natural_gas", "landfill_bio_gas", "propane", "diesel_oil", "custom"]. Second fuel type; providing fuel2_type indicates that dual fuel is modeled and requires fuel2_cost_per_mmbtu. If any other fuel2 input (including fuel2_switch_start_year) is provided without fuel2_type, it defaults to "natural_gas". If "custom", fuel2_cost_escalation_rate_fraction and all fuel2_emissions_factor_lb_*_per_mmbtu inputs are required
@@ -192,6 +195,9 @@ Base.@kwdef mutable struct CHP <: AbstractCHP
     emissions_factor_lb_PM25_per_mmbtu::Real = get(FUEL_DEFAULTS["emissions_factor_lb_PM25_per_mmbtu"],fuel_type,0)
     fuel_cost_escalation_rate_fraction::Union{Nothing, Float64} = nothing
 
+    interconnection_cost::Float64 = 0.0
+    gas_flow_limit_mmbtu_per_hour::Float64 = CHP_NO_GAS_FLOW_LIMIT_MMBTU_PER_HOUR
+
     # Dual-fuel: fuel 2 identity/cost/emissions, shared by all dual-fuel modes below
     fuel2_type::Union{Nothing, String} = nothing
     fuel2_cost_per_mmbtu::Union{Nothing, Real, AbstractVector{<:Real}} = nothing
@@ -253,6 +259,13 @@ function CHP(d::Dict;
     chp = CHP(; d...)
 
     @assert chp.fuel_type in CHP_FUEL_TYPES
+
+    if chp.interconnection_cost < 0.0
+        push!(errors, "CHP.interconnection_cost must be greater than or equal to 0.")
+    end
+    if chp.gas_flow_limit_mmbtu_per_hour <= 0.0
+        push!(errors, "CHP.gas_flow_limit_mmbtu_per_hour must be greater than 0.")
+    end
 
     validate_chp_dual_fuel_inputs!(chp; errors=errors)
 
@@ -876,4 +889,39 @@ function get_chp_by_name(name::String, chps::AbstractArray{CHP, 1})
     index = findfirst(chp -> chp.name == name, chps)
     isnothing(index) && throw(ArgumentError("CHP named \"$name\" was not found."))
     return chps[index]
+end
+
+"""
+    chp_effective_interconnection_cost(chp::CHP, financial::Financial)
+
+Present value of `chp.interconnection_cost` after the same MACRS depreciation and ITC treatment
+that is applied to the CHP installed cost in `cost_curve`.
+"""
+function chp_effective_interconnection_cost(chp::CHP, financial::Financial)
+    chp.interconnection_cost > 0.0 || return 0.0
+
+    macrs_schedule = [0.0]
+    macrs_bonus_fraction = 0.0
+    macrs_itc_reduction = 0.0
+    if chp.macrs_option_years != 0
+        macrs_bonus_fraction = chp.macrs_bonus_fraction
+        macrs_itc_reduction = chp.macrs_itc_reduction
+    end
+    if chp.macrs_option_years == 5
+        macrs_schedule = financial.macrs_five_year
+    elseif chp.macrs_option_years == 7
+        macrs_schedule = financial.macrs_seven_year
+    end
+
+    return effective_cost(;
+        itc_basis = chp.interconnection_cost,
+        replacement_cost = 0.0,
+        replacement_year = financial.analysis_years,
+        discount_rate = financial.owner_discount_rate_fraction,
+        tax_rate = financial.owner_tax_rate_fraction,
+        itc = chp.federal_itc_fraction,
+        macrs_schedule = macrs_schedule,
+        macrs_bonus_fraction = macrs_bonus_fraction,
+        macrs_itc_reduction = macrs_itc_reduction
+    )
 end

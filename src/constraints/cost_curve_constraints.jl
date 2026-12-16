@@ -200,6 +200,12 @@ function initial_capex_no_incentives(m::JuMP.AbstractModel, p::REoptInputs; _n="
             end
         end
         
+        if haskey(m, Symbol("binGasInterconnection"*_n))
+            add_to_expression!(m[:CHPCapexNoIncentives],
+                maximum(chp.interconnection_cost for chp in p.s.chps) * m[Symbol("binGasInterconnection"*_n)]
+            )
+        end
+
         add_to_expression!(m[:InitialCapexNoIncentives], m[:CHPCapexNoIncentives])
     end
 

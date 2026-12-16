@@ -938,7 +938,9 @@ function setup_chp_inputs(s::AbstractScenario, max_sizes, min_sizes, existing_si
             :supplementary_firing_efficiency => chp.supplementary_firing_efficiency,
             :supplementary_firing_max_ratio => chp.supplementary_firing_max_ratio,
             :om_cost_per_kwh => chp.om_cost_per_kwh,
-            :ramp_rate_fraction_per_hour => chp.ramp_rate_fraction_per_hour
+            :ramp_rate_fraction_per_hour => chp.ramp_rate_fraction_per_hour,
+            :interconnection_cost => chp_effective_interconnection_cost(chp, s.financial),
+            :gas_flow_limit_mmbtu_per_hour => chp.gas_flow_limit_mmbtu_per_hour
         )
     end
     return nothing

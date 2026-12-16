@@ -285,6 +285,7 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 
         if !isempty(p.techs.chp)
             add_chp_constraints(m, p)
+            m[:TotalTechCapCosts] += m[:GasInterconnectionCost]
             m[:TotalPerUnitProdOMCosts] += m[:TotalCHPPerUnitProdOMCosts]
             m[:TotalFuelCosts] += m[:TotalCHPFuelCosts]        
             m[:TotalPerUnitHourOMCosts] += m[:TotalHourlyCHPOMCosts]

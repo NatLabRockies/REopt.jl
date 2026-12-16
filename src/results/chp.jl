@@ -28,7 +28,8 @@
 - `year_one_standby_cost_after_tax` CHP standby charges in year one, after tax
 - `lifecycle_standby_cost_after_tax` Present value of all CHP standby charges, after tax.
 - `thermal_production_series_mmbtu_per_hour`
-- `initial_capital_costs` Initial capital costs of the CHP system, before incentives [\$]
+- `initial_capital_costs` Initial capital costs of the CHP system, before incentives, including `gas_interconnection_cost` [\$]
+- `gas_interconnection_cost` One-time gas interconnection cost, before incentives [\$]. It is shared by all CHPs, so with multiple CHPs it is reported only for the first CHP (0.0 for the others) and is 0.0 if no new CHP capacity is purchased
 - `annual_fuel2_consumption_mmbtu` Fuel 2 consumed in a year [MMBtu] (dual-fuel CHPs only; `annual_fuel_consumption_mmbtu` is the combined fuel 1 + fuel 2 total, same as for a single-fuel CHP — fuel 1's own consumption is that total minus this field). With a long-term fuel switch it is 0.0, since year one burns fuel 1, unless `fuel2_switch_start_year` is 1, when it is the total
 - `pwf_fuel` Present worth factor for the CHP fuel cost: the annuity over the analysis period at the CHP fuel cost escalation rate and the offtaker discount rate. With a long-term fuel switch (`fuel2_switch_start_year`), it covers only the years before the switch
 - `pwf_fuel2` Present worth factor for the fuel 2 cost (dual-fuel CHPs only): the annuity at the fuel 2 cost escalation rate and the offtaker discount rate. With a long-term fuel switch, it covers only the years from `fuel2_switch_start_year` on (0.0 if that is beyond the analysis period)
@@ -221,7 +222,16 @@ function get_chp_results_for_tech(m::JuMP.AbstractModel, p::REoptInputs, chp_nam
 	
 	# Add supplementary firing capital cost
     capital_cost += chp.supplementary_firing_installed_cost_per_mmbtu_per_hour * (suppl_firing_size_kwt / KWH_PER_MMBTU)
+
+    # The gas interconnection is shared by all CHPs, so its cost is reported only with the first CHP
+    gas_interconnection_cost = 0.0
+    if chp_name == p.techs.chp[1] && haskey(m, Symbol("binGasInterconnection"*_n)) &&
+    		value(m[Symbol("binGasInterconnection"*_n)]) > 0.5
+    	gas_interconnection_cost = maximum(c.interconnection_cost for c in p.s.chps)
+    end
+    capital_cost += gas_interconnection_cost
 	
+    r["gas_interconnection_cost"] = round(gas_interconnection_cost, digits=2)
 	r["initial_capital_costs"] = round(capital_cost, digits=2)
 
     return r
