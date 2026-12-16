@@ -6,7 +6,8 @@
     interconnection_limit_kw::Real = 1.0e9, # Limit on total electric system capacity size that can be interconnected to the grid 
     allow_simultaneous_export_import::Bool = true,  # if true the site has two meters (in effect). Set to false if the export rate is greater than the cost of energy (otherwise, REopt will export before meeting site load).
     grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on purchases from the grid. Can be scalar or timeseries (aligned with time_steps_per_hour). 
-    grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar or timeseries (aligned with time_steps_per_hour). 
+    grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar or timeseries (aligned with time_steps_per_hour).
+    apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well; this may cause infeasibilities if the grid import limit is less than the BAU peak load. 
 
     # Single Outage Modeling Inputs (Outage Modeling Option 1):
     outage_start_time_step::Int=0,  # for modeling a single outage, with critical load spliced into the baseline load ...
@@ -144,6 +145,7 @@ struct ElectricUtility
     transmission_limit_kw::Real
     grid_import_limit_kw::Array{<:Real,1}
     grid_export_limit_kw::Array{<:Real,1}
+    apply_grid_limits_in_bau::Bool
 
     function ElectricUtility(;
 
@@ -165,8 +167,9 @@ struct ElectricUtility
         interconnection_limit_kw::Real = 1.0e9,
         transmission_limit_kw::Real = 1.0e9, #Upper limit on purchases from or exports to the grid. If simultaneous export/import is allowed, this limit applies to the combined import and export. Can use grid_import and grid_export limits to separately limit these or apply a timeseries limit.
         allow_simultaneous_export_import::Bool=true,  # if true the site has two meters (in effect)
-        grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[],
-        grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[],
+        grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on purchases from the grid. Can be scalar or timeseries (aligned with time_steps_per_hour). 
+        grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar or timeseries (aligned with time_steps_per_hour). 
+        apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well. 
 
         outage_start_time_step::Int=0,  # for modeling a single outage, with critical load spliced into the baseline load ...
         outage_end_time_step::Int=0,  # ... utility production_factor = 0 during the outage
@@ -383,7 +386,8 @@ struct ElectricUtility
             interconnection_limit_kw,
             transmission_limit_kw,
             grid_import_limit_kw,
-            grid_export_limit_kw
+            grid_export_limit_kw,
+            apply_grid_limits_in_bau
         )
     end
 end
