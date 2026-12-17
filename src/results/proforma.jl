@@ -242,7 +242,7 @@ function proforma_results(p::REoptInputs, d::Dict)
     # Owner-incurred: other annual costs are owner O&M; other capital costs (in initial_capital_costs) are depreciated straight-line
     m.om_series += escalate_om(-1 * p.s.financial.other_annual_costs)
     m.total_depreciation += repeat([p.s.financial.other_capital_costs / years], years)
-    # Site-incurred, BAU only; BAU capex is already in lifecycle_capital_costs_bau (direct) or added to year zero below (third party)
+    # Site-incurred, BAU only; BAU capex is added to year zero below (gross, with yearly depreciation savings for direct ownership)
     other_annual_costs_series_bau = escalate_om(-1 * p.s.financial.other_annual_costs_bau)
 
     # Optimal Case calculations
@@ -331,7 +331,10 @@ function proforma_results(p::REoptInputs, d::Dict)
         operating_expenses_after_tax_bau = total_operating_expenses_bau - deductable_operating_expenses_series_bau + 
                     deductable_operating_expenses_series_bau * (1 - p.s.financial.offtaker_tax_rate_fraction)
         free_cashflow_bau = operating_expenses_after_tax_bau + total_cash_incentives_bau
-        lifecycle_capital_costs_bau = get(d["Financial"], "lifecycle_capital_costs_bau", 0.0)
+        # Like other_capital_costs: gross cost in year zero, straight-line depreciation savings each year
+        free_cashflow_bau += repeat([p.s.financial.other_capital_costs_bau / years * p.s.financial.offtaker_tax_rate_fraction], years)
+        lifecycle_capital_costs_bau = get(d["Financial"], "lifecycle_capital_costs_bau", 0.0) - 
+            get(d["Financial"], "lifecycle_other_capital_costs_bau", 0.0) + p.s.financial.other_capital_costs_bau
         free_cashflow_bau = append!([-1 * lifecycle_capital_costs_bau], free_cashflow_bau)
         r["offtaker_annual_free_cashflows"] = round.(free_cashflow, digits=2)
         r["offtaker_discounted_annual_free_cashflows"] = [round(
