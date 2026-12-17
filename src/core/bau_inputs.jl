@@ -405,7 +405,10 @@ The estimate from `setup_bau_emissions_inputs` assumes uncapped grid supply, so 
 function bau_emissions_require_dispatch(p::REoptInputs, p_bau::REoptInputs)
     has_co2_constraint = !isnothing(p.s.site.CO2_emissions_reduction_min_fraction) ||
                          !isnothing(p.s.site.CO2_emissions_reduction_max_fraction)
-    return has_co2_constraint && !isempty(p_bau.s.electric_utility.grid_import_limit_kw)
+    return has_co2_constraint && (
+        !isempty(p_bau.s.electric_utility.grid_import_limit_kw) ||
+        !isempty(p_bau.s.electric_utility.grid_export_limit_kw)
+    )
 end
 
 
