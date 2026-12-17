@@ -129,7 +129,7 @@ function add_financial_results(m::JuMP.AbstractModel, p::REoptInputs, d::Dict; _
 
     r["year_one_om_costs_before_tax"] = r["lifecycle_om_costs_before_tax"] / (p.pwf_om * p.third_party_factor)
     r["year_one_om_costs_after_tax"] = r["lifecycle_om_costs_after_tax"] / (p.pwf_om * p.third_party_factor)
-    r["year_one_other_annual_costs_before_tax"] = isempty(_n) ? p.s.financial.other_annual_costs : 0.0
+    r["year_one_other_annual_costs_before_tax"] = p.s.financial.other_annual_costs
     r["year_one_other_annual_costs_after_tax"] = r["year_one_other_annual_costs_before_tax"] * (1 - p.s.financial.owner_tax_rate_fraction)
     
     r["lifecycle_capital_costs"] = value(m[Symbol("TotalTechCapCosts"*_n)] + m[Symbol("TotalStorageCapCosts"*_n)] + m[Symbol("GHPCapCosts"*_n)] + m[Symbol("ExistingBoilerCost"*_n)] + m[Symbol("ExistingChillerCost"*_n)] +

@@ -133,6 +133,11 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 		m[Symbol(ex_name)] = 0
 		ex_name = "ExistingChillerCost"*_n
 		m[Symbol(ex_name)] = 0
+
+		other_capex_depr_savings = get_other_capex_depreciation_savings(p.s.financial.other_capital_costs, 
+			p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
+		m[Symbol("OtherCapexAfterDepr"*_n)] = p.third_party_factor * (p.s.financial.other_capital_costs - other_capex_depr_savings)
+		m[Symbol("OtherAnnualCostsAfterTax"*_n)] = p.third_party_factor * p.s.financial.other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction)
 	
 		#################################  Objective Function   ########################################
 		m[Symbol("Costs"*_n)] = @expression(m,
@@ -144,7 +149,10 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 			m[Symbol("TotalPerUnitSizeOMCosts"*_n)] * (1 - p.s.financial.owner_tax_rate_fraction) +
 	
 			# Utility Bill, tax deductible for offtaker, including export benefit
-			m[Symbol("TotalElecBill"*_n)] * (1 - p.s.financial.offtaker_tax_rate_fraction)
+			m[Symbol("TotalElecBill"*_n)] * (1 - p.s.financial.offtaker_tax_rate_fraction) +
+
+			# Additional annual costs (tax deductible for owner) and depreciable capital costs
+			m[Symbol("OtherAnnualCostsAfterTax"*_n)] + m[Symbol("OtherCapexAfterDepr"*_n)]
 		);
     end
 end
