@@ -1121,6 +1121,74 @@ else  # run HiGHS tests
             @test s_sub.electric_utility.grid_import_limit_kw == repeat(import_limit, inner=2)
         end
 
+        @testset "Other capital and annual costs" begin
+            #=
+            No technologies, so utility bills are identical in the optimal and BAU cases and every difference comes from:
+            - other_capital_costs C and other_annual_costs A: optimal case only, paid by the owner
+            - other_capital_costs_bau Cb and other_annual_costs_bau Ab: BAU case only, paid by the site (offtaker)
+            O&M escalation is zero so the annual costs are the same every year.
+            =#
+            N, C, A, Cb, Ab = 20, 10000.0, 1000.0, 5000.0, 500.0
+            offtaker_disc, offtaker_tax, owner_disc, owner_tax = 0.08, 0.20, 0.10, 0.30
+            annuity(disc) = sum(1 / (1 + disc)^y for y in 1:N)
+            # Capital cost minus straight-line depreciation tax savings, plus after-tax annual cost, in present value
+            pv_after_tax(cap, ann, disc, tax) = cap - (cap / N * tax) * annuity(disc) + ann * (1 - tax) * annuity(disc)
+
+            function run_case(third_party)
+                d = Dict(
+                    "Site" => Dict("latitude" => 39.7407, "longitude" => -105.1686),
+                    "ElectricLoad" => Dict("loads_kw" => fill(100.0, 8760), "year" => 2017),
+                    "ElectricTariff" => Dict("blended_annual_energy_rate" => 0.10),
+                    "Financial" => Dict("analysis_years" => N, "om_cost_escalation_rate_fraction" => 0.0,
+                        "offtaker_discount_rate_fraction" => offtaker_disc, "offtaker_tax_rate_fraction" => offtaker_tax,
+                        "owner_discount_rate_fraction" => owner_disc, "owner_tax_rate_fraction" => owner_tax,
+                        "third_party_ownership" => third_party,
+                        "other_capital_costs" => C, "other_annual_costs" => A,
+                        "other_capital_costs_bau" => Cb, "other_annual_costs_bau" => Ab)
+                )
+                ms = [Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false)) for _ in 1:2]
+                f = run_reopt(ms, d)["Financial"]
+                for m in ms
+                    finalize(backend(m))
+                    empty!(m)
+                end
+                GC.gc()
+                return f
+            end
+
+            @testset "Direct ownership" begin
+                f = run_case(false)
+                # The site is the owner, so both cost pairs use the offtaker rates
+                owner_pv = pv_after_tax(C, A, offtaker_disc, offtaker_tax)
+                site_pv = pv_after_tax(Cb, Ab, offtaker_disc, offtaker_tax)
+                @test f["lifecycle_other_capital_costs"] + f["lifecycle_other_annual_costs_after_tax"] ≈ owner_pv rtol=1e-6
+                @test f["lifecycle_other_capital_costs_bau"] + f["lifecycle_other_annual_costs_after_tax_bau"] ≈ site_pv rtol=1e-6
+                @test f["npv"] ≈ site_pv - owner_pv atol=1.0
+
+                # Optimal minus BAU cash flows: capital costs in year 0, then after-tax annual costs plus depreciation tax savings
+                net = f["offtaker_annual_free_cashflows"] .- f["offtaker_annual_free_cashflows_bau"]
+                @test net[1] ≈ -(C - Cb) atol=0.1
+                @test all(isapprox.(net[2:end], -(A - Ab) * (1 - offtaker_tax) + (C - Cb) / N * offtaker_tax, atol=0.1))
+            end
+
+            @testset "Third-party ownership" begin
+                f = run_case(true)
+                owner_pv = pv_after_tax(C, A, owner_disc, owner_tax)
+                site_pv = pv_after_tax(Cb, Ab, offtaker_disc, offtaker_tax)
+                # Owner costs are converted to the offtaker's perspective by the third party factor; site costs are not
+                third_party_factor = (annuity(offtaker_disc) * (1 - offtaker_tax)) / (annuity(owner_disc) * (1 - owner_tax))
+                @test f["lifecycle_other_capital_costs"] + f["lifecycle_other_annual_costs_after_tax"] ≈ third_party_factor * owner_pv rtol=1e-6
+                @test f["lifecycle_other_capital_costs_bau"] + f["lifecycle_other_annual_costs_after_tax_bau"] ≈ site_pv rtol=1e-6
+                @test f["npv"] ≈ site_pv - third_party_factor * owner_pv atol=1.0
+
+                # The developer pays C in year 0, and its net present cost is the owner's after-tax cost
+                @test f["developer_annual_free_cashflows"][1] ≈ -C atol=0.1
+                @test f["net_present_cost"] ≈ owner_pv atol=1.0
+                # The site pays Cb in year 0 of the BAU case
+                @test f["offtaker_annual_free_cashflows_bau"][1] ≈ -Cb atol=0.1
+            end
+        end
+
         @testset "Heating loads and addressable load fraction" begin
             # Default LargeOffice CRB with SpaceHeatingLoad and DomesticHotWaterLoad are served by ExistingBoiler
             m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
