@@ -88,8 +88,9 @@ end
 function initial_capex_no_incentives(m::JuMP.AbstractModel, p::REoptInputs; _n="")
     m[:InitialCapexNoIncentives] = JuMP.GenericAffExpr{Float64, JuMP.VariableRef}(0.0) # Avoids MethodError
     
-    add_to_expression!(m[:InitialCapexNoIncentives], 
-        p.s.financial.other_capital_costs - m[Symbol("AvoidedCapexByASHP"*_n)] - m[Symbol("AvoidedCapexByGHP"*_n)]
+    other_capex, = other_costs_inputs(p)
+    add_to_expression!(m[:InitialCapexNoIncentives],
+        other_capex - m[Symbol("AvoidedCapexByASHP"*_n)] - m[Symbol("AvoidedCapexByGHP"*_n)]
     )
 
     if !isempty(p.techs.gen) && isempty(_n)  # generators not included in multinode model

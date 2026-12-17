@@ -499,10 +499,12 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	add_lifecycle_emissions_calcs(m,p)
 	add_emissions_constraints(m,p)
 	
-	other_capex_depr_savings = get_other_capex_depreciation_savings(p.s.financial.other_capital_costs, 
-		p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
-	m[:OtherCapexAfterDepr] = p.third_party_factor * (p.s.financial.other_capital_costs - other_capex_depr_savings)
-	m[:OtherAnnualCostsAfterTax] = p.third_party_factor * p.s.financial.other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction)
+	other_capex, other_annual, other_tax_rate, other_discount_rate, other_factor = other_costs_inputs(p)
+	other_capex_depr_savings = get_other_capex_depreciation_savings(other_capex, other_discount_rate, 
+		p.s.financial.analysis_years, other_tax_rate)
+	m[:OtherCapexAfterDepr] = other_factor * (other_capex - other_capex_depr_savings)
+	m[:OtherAnnualCostsAfterTax] = other_factor * other_annual * (1 - other_tax_rate) *
+		annuity(p.s.financial.analysis_years, p.s.financial.om_cost_escalation_rate_fraction, other_discount_rate)
 
 	for b in p.s.storage.types.elec
 		if p.s.storage.attr[b].model_degradation

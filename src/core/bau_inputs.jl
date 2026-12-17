@@ -426,6 +426,22 @@ end
 
 
 """
+    other_costs_inputs(p::REoptInputs)
+
+Return `(capital_costs, annual_costs, tax_rate, discount_rate, third_party_factor)` for the Financial other costs in `p`.
+`other_capital_costs` and `other_annual_costs` are incurred by the owner. In the BAU case, `other_capital_costs_bau` 
+and `other_annual_costs_bau` are incurred by the site (offtaker), even with third party ownership.
+"""
+function other_costs_inputs(p::REoptInputs)
+    f = p.s.financial
+    if p.s isa BAUScenario
+        return f.other_capital_costs_bau, f.other_annual_costs_bau, f.offtaker_tax_rate_fraction, f.offtaker_discount_rate_fraction, 1.0
+    end
+    return f.other_capital_costs, f.other_annual_costs, f.owner_tax_rate_fraction, f.owner_discount_rate_fraction, p.third_party_factor
+end
+
+
+"""
     update_bau_outage_outputs(s::BAUScenario, crit_load, t0, tf, production_factors)
 
 Update the `bau_critical_load_met` and `bau_critical_load_met_time_steps` values.

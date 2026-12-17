@@ -134,10 +134,12 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 		ex_name = "ExistingChillerCost"*_n
 		m[Symbol(ex_name)] = 0
 
-		other_capex_depr_savings = get_other_capex_depreciation_savings(p.s.financial.other_capital_costs, 
-			p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
-		m[Symbol("OtherCapexAfterDepr"*_n)] = p.third_party_factor * (p.s.financial.other_capital_costs - other_capex_depr_savings)
-		m[Symbol("OtherAnnualCostsAfterTax"*_n)] = p.third_party_factor * p.s.financial.other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction)
+		other_capex, other_annual, other_tax_rate, other_discount_rate, other_factor = other_costs_inputs(p)
+		other_capex_depr_savings = get_other_capex_depreciation_savings(other_capex, other_discount_rate, 
+			p.s.financial.analysis_years, other_tax_rate)
+		m[Symbol("OtherCapexAfterDepr"*_n)] = other_factor * (other_capex - other_capex_depr_savings)
+		m[Symbol("OtherAnnualCostsAfterTax"*_n)] = other_factor * other_annual * (1 - other_tax_rate) *
+			annuity(p.s.financial.analysis_years, p.s.financial.om_cost_escalation_rate_fraction, other_discount_rate)
 	
 		#################################  Objective Function   ########################################
 		m[Symbol("Costs"*_n)] = @expression(m,

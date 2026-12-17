@@ -239,10 +239,10 @@ function proforma_results(p::REoptInputs, d::Dict)
         end
     end  
 
-    # Other annual costs are owner O&M; other capital costs (in initial_capital_costs) are depreciated straight-line
+    # Owner-incurred: other annual costs are owner O&M; other capital costs (in initial_capital_costs) are depreciated straight-line
     m.om_series += escalate_om(-1 * p.s.financial.other_annual_costs)
     m.total_depreciation += repeat([p.s.financial.other_capital_costs / years], years)
-    # BAU-only; BAU capex is already in lifecycle_capital_costs_bau (direct) or added to year zero below (third party)
+    # Site-incurred, BAU only; BAU capex is already in lifecycle_capital_costs_bau (direct) or added to year zero below (third party)
     other_annual_costs_series_bau = escalate_om(-1 * p.s.financial.other_annual_costs_bau)
 
     # Optimal Case calculations
