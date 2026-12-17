@@ -377,7 +377,7 @@ end
     lcc_check = f["lifecycle_generation_tech_capital_costs"] + f["lifecycle_storage_capital_costs"] +
                 f["lifecycle_om_costs_after_tax"] + f["lifecycle_fuel_costs_after_tax"] +
                 f["lifecycle_chp_standby_cost_after_tax"] + f["lifecycle_elecbill_after_tax"] +
-                f["lifecycle_offgrid_other_annual_costs_after_tax"] + f["lifecycle_offgrid_other_capital_costs"] +
+                f["lifecycle_other_annual_costs_after_tax"] + f["lifecycle_other_capital_costs"] +
                 f["lifecycle_outage_cost"] + f["lifecycle_MG_upgrade_and_fuel_cost"] -
                 f["lifecycle_production_incentive_after_tax"]
     @test lcc_check ≈ f["lcc"] atol=1.0

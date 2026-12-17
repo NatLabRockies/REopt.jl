@@ -85,6 +85,10 @@ function BAUInputs(p::REoptInputs)
         om_cost_per_kw["Generator"] = p.s.generator.om_cost_per_kw
         production_factor["Generator", :] = p.production_factor["Generator", :]
         tech_renewable_energy_fraction["Generator"] = p.s.generator.fuel_renewable_energy_fraction
+        tech_emissions_factors_CO2["Generator"] = p.tech_emissions_factors_CO2["Generator"]
+        tech_emissions_factors_NOx["Generator"] = p.tech_emissions_factors_NOx["Generator"]
+        tech_emissions_factors_SO2["Generator"] = p.tech_emissions_factors_SO2["Generator"]
+        tech_emissions_factors_PM25["Generator"] = p.tech_emissions_factors_PM25["Generator"]
         fillin_techs_by_exportbin(techs_by_exportbin, p.s.generator, "Generator")
         if "Generator" in p.techs.pbi
             push!(techs.pbi, "Generator")
@@ -389,6 +393,54 @@ function setup_bau_emissions_inputs(p::REoptInputs, s_bau::BAUScenario, generato
     p.s.site.bau_grid_emissions_lb_CO2_per_year = bau_grid_emissions_lb_CO2_per_year
     s_bau.site.bau_emissions_lb_CO2_per_year = bau_emissions_lb_CO2_per_year
     s_bau.site.bau_grid_emissions_lb_CO2_per_year = bau_grid_emissions_lb_CO2_per_year
+end
+
+
+"""
+    bau_emissions_require_dispatch(p::REoptInputs, p_bau::REoptInputs)
+
+True when CO2 reduction constraints are requested and a grid import limit applies in the BAU scenario.
+The estimate from `setup_bau_emissions_inputs` assumes uncapped grid supply, so the BAU must be solved first.
+"""
+function bau_emissions_require_dispatch(p::REoptInputs, p_bau::REoptInputs)
+    has_co2_constraint = !isnothing(p.s.site.CO2_emissions_reduction_min_fraction) ||
+                         !isnothing(p.s.site.CO2_emissions_reduction_max_fraction)
+    return has_co2_constraint && (
+        !isempty(p_bau.s.electric_utility.grid_import_limit_kw) ||
+        !isempty(p_bau.s.electric_utility.grid_export_limit_kw)
+    )
+end
+
+
+"""
+    update_bau_emissions_from_dispatch!(p::REoptInputs, p_bau::REoptInputs, m_bau::JuMP.AbstractModel)
+
+Replace the estimated `bau_(grid_)emissions_lb_CO2_per_year` in `p.s.site` and `p_bau.s.site` with 
+year-one values from the solved BAU model `m_bau`.
+"""
+function update_bau_emissions_from_dispatch!(p::REoptInputs, p_bau::REoptInputs, m_bau::JuMP.AbstractModel)
+    bau_grid_emissions_lb_CO2_per_year = value(m_bau[:yr1_emissions_from_elec_grid_net_if_selected_lbs_CO2])
+    bau_emissions_lb_CO2_per_year = value(m_bau[:EmissionsYr1_Total_LbsCO2])
+    for site in (p.s.site, p_bau.s.site)
+        site.bau_emissions_lb_CO2_per_year = bau_emissions_lb_CO2_per_year
+        site.bau_grid_emissions_lb_CO2_per_year = bau_grid_emissions_lb_CO2_per_year
+    end
+end
+
+
+"""
+    other_costs_inputs(p::REoptInputs)
+
+Return `(capital_costs, annual_costs, tax_rate, discount_rate, third_party_factor)` for the Financial other costs in `p`.
+`other_capital_costs` and `other_annual_costs` are incurred by the owner. In the BAU case, `other_capital_costs_bau` 
+and `other_annual_costs_bau` are incurred by the site (offtaker), even with third party ownership.
+"""
+function other_costs_inputs(p::REoptInputs)
+    f = p.s.financial
+    if p.s isa BAUScenario
+        return f.other_capital_costs_bau, f.other_annual_costs_bau, f.offtaker_tax_rate_fraction, f.offtaker_discount_rate_fraction, 1.0
+    end
+    return f.other_capital_costs, f.other_annual_costs, f.owner_tax_rate_fraction, f.owner_discount_rate_fraction, p.third_party_factor
 end
 
 

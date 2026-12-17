@@ -57,8 +57,8 @@
         "offtaker_tax_rate_fraction": 0.26,
         "owner_tax_rate_fraction": 0.4,
         "om_cost_escalation_rate_fraction": 0.025,
-        "offgrid_other_capital_costs": 3000,
-        "offgrid_other_annual_costs": 600,
+        "other_capital_costs": 3000,
+        "other_annual_costs": 600,
         "third_party_ownership": false
     }
 }

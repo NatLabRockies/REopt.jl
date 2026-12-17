@@ -12,7 +12,6 @@ struct MPCScenario <: AbstractScenario
     space_heating_load::MPCSpaceHeatingLoad
     dhw_load::MPCDomesticHotWaterLoad
     process_heat_load::MPCProcessHeatLoad
-    limits::MPCLimits
     node::Int
     chps::Array{CHP, 1}  # Empty array for MPC scenarios (no CHP modeled)
 end
@@ -36,7 +35,6 @@ Method for creating the MPCScenario struct:
         space_heating_load::MPCSpaceHeatingLoad
         dhw_load::MPCDomesticHotWaterLoad
         process_heat_load::MPCProcessHeatLoad
-        limits::MPCLimits
         node::Int
         chps::Array{CHP, 1}
     end
@@ -53,7 +51,10 @@ Other options include:
     - "ElectricUtility"
     - "Settings"
     - "Financial"
-    - "Limits"
+
+# TODO: Is this the best place for this message? 
+Grid import/export limits are set with `ElectricUtility` inputs `grid_import_limit_kw` and `grid_export_limit_kw`,
+which can be a scalar or a vector with length equal to `length(ElectricLoad.loads_kw)`.
 """
 function MPCScenario(d::Dict)
     if haskey(d, "Settings")
@@ -84,6 +85,13 @@ function MPCScenario(d::Dict)
         financial = MPCFinancial()
     end
 
+    electric_load = MPCElectricLoad(; dictkeys_tosymbols(d["ElectricLoad"])...)
+
+    # TODO: Remove after some time, maybe Dec 2027?
+    if haskey(d, "Limits")
+        throw(@error("MPC input Limits has been removed. Use ElectricUtility inputs grid_import_limit_kw and grid_export_limit_kw instead."))
+    end
+
     if haskey(d, "ElectricUtility")
         electric_utility = ElectricUtility(; dictkeys_tosymbols(d["ElectricUtility"])...)
     else
@@ -98,8 +106,6 @@ function MPCScenario(d::Dict)
     end
     storage = Storage(Dict{String, AbstractStorage}("ElectricStorage" => MPCElectricStorage(; storage_dict...)))
 
-    electric_load = MPCElectricLoad(; dictkeys_tosymbols(d["ElectricLoad"])...)
-
     electric_tariff = MPCElectricTariff(d["ElectricTariff"]; net_metering = electric_utility.net_metering_limit_kw > 0)
 
     if haskey(d, "Generator")
@@ -113,12 +119,6 @@ function MPCScenario(d::Dict)
     space_heating_load = MPCSpaceHeatingLoad(; loads_kw = zeros(length(electric_load.loads_kw)))
     dhw_load = MPCDomesticHotWaterLoad(; loads_kw = zeros(length(electric_load.loads_kw)))
     process_heat_load = MPCProcessHeatLoad(; loads_kw = zeros(length(electric_load.loads_kw)))
-
-    if haskey(d, "Limits")
-        limits = MPCLimits(; dictkeys_tosymbols(d["Limits"])...)
-    else
-        limits = MPCLimits()
-    end
 
     if haskey(d, "node")
         node = d["node"]
@@ -139,7 +139,6 @@ function MPCScenario(d::Dict)
         space_heating_load,
         dhw_load,
         process_heat_load,
-        limits,
         node,
         CHP[]  # Empty array - no CHP in MPC scenarios
     )

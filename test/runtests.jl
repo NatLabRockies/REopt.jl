@@ -1076,6 +1076,119 @@ else  # run HiGHS tests
 
         end
 
+        @testset "Grid import and export limits" begin
+            #=
+            Checks ElectricUtility grid_import_limit_kw (time series) and grid_export_limit_kw (scalar):
+            - Flat 100 kW load. Fixed 150 kW PV produces 150 kW in even time steps and 0 in odd ones.
+            - Wholesale rate > retail rate, so PV wants to export as much as possible; the 20 kW export cap binds in every even step.
+            - Odd steps have an 80 kW import cap and no PV, so the fixed 50 kW generator (more expensive than the grid) covers exactly 20 kW.
+            - Also checks input handling: scalar expanded to 8760, 8760 series upsampled for sub-hourly.
+            =#
+            import_limit = repeat([80.0, 1000.0], 4380)
+            d = Dict(
+                "Site" => Dict("latitude" => 39.7407, "longitude" => -105.1686),
+                "ElectricLoad" => Dict("loads_kw" => fill(100.0, 8760), "year" => 2017),
+                "ElectricTariff" => Dict("blended_annual_energy_rate" => 0.10, "wholesale_rate" => 0.20),
+                "PV" => Dict("min_kw" => 150.0, "max_kw" => 150.0, "can_wholesale" => true, "can_net_meter" => false,
+                             "degradation_fraction" => 0.0,
+                             "production_factor_series" => repeat([0.0, 1.0], 4380)),
+                "Generator" => Dict("min_kw" => 50.0, "max_kw" => 50.0, "only_runs_during_grid_outage" => false,
+                                    "fuel_avail_gal" => 1.0e9), # Cannot export by default
+                "ElectricUtility" => Dict("grid_export_limit_kw" => 20.0, "grid_import_limit_kw" => import_limit)
+            )
+            p = REoptInputs(Scenario(d))
+            @test p.s.electric_utility.grid_export_limit_kw == fill(20.0, 8760)
+            @test p.s.electric_utility.grid_import_limit_kw == import_limit
+
+            m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+            r = run_reopt(m, p)
+            grid_import = r["ElectricUtility"]["electric_to_load_series_kw"] .+ r["ElectricUtility"]["electric_to_storage_series_kw"]
+            # both limits bind: export capped at 20 kW when PV is on, generator covers the 20 kW the grid can't when PV is off
+            @test all(grid_import .<= import_limit .+ 1e-6)
+            @test all(r["PV"]["electric_to_grid_series_kw"] .<= 20.0 + 1e-6)
+            @test sum(r["PV"]["electric_to_grid_series_kw"]) ≈ 20.0 * 4380 rtol = 1e-4
+            @test sum(r["Generator"]["electric_to_load_series_kw"]) ≈ 20.0 * 4380 rtol = 1e-4
+            finalize(backend(m))
+            empty!(m)
+            GC.gc()
+
+            # 8760 series is upsampled for sub-hourly runs
+            d_sub = deepcopy(d)
+            d_sub["Settings"] = Dict("time_steps_per_hour" => 2)
+            d_sub["ElectricLoad"]["loads_kw"] = fill(100.0, 8760 * 2)
+            d_sub["PV"]["production_factor_series"] = repeat([0.5], 8760*2)
+            s_sub = Scenario(d_sub)
+            @test s_sub.electric_utility.grid_import_limit_kw == repeat(import_limit, inner=2)
+        end
+
+        @testset "Other capital and annual costs" begin
+            #=
+            No technologies, so utility bills are identical in the optimal and BAU cases and every difference comes from:
+            - other_capital_costs C and other_annual_costs A: optimal case only, paid by the owner
+            - other_capital_costs_bau Cb and other_annual_costs_bau Ab: BAU case only, paid by the site (offtaker)
+            O&M escalation is zero so the annual costs are the same every year.
+            =#
+            N, C, A, Cb, Ab = 20, 10000.0, 1000.0, 5000.0, 500.0
+            offtaker_disc, offtaker_tax, owner_disc, owner_tax = 0.08, 0.20, 0.10, 0.30
+            annuity(disc) = sum(1 / (1 + disc)^y for y in 1:N)
+            # Capital cost minus straight-line depreciation tax savings, plus after-tax annual cost, in present value
+            pv_after_tax(cap, ann, disc, tax) = cap - (cap / N * tax) * annuity(disc) + ann * (1 - tax) * annuity(disc)
+
+            function run_case(third_party)
+                d = Dict(
+                    "Site" => Dict("latitude" => 39.7407, "longitude" => -105.1686),
+                    "ElectricLoad" => Dict("loads_kw" => fill(100.0, 8760), "year" => 2017),
+                    "ElectricTariff" => Dict("blended_annual_energy_rate" => 0.10),
+                    "Financial" => Dict("analysis_years" => N, "om_cost_escalation_rate_fraction" => 0.0,
+                        "offtaker_discount_rate_fraction" => offtaker_disc, "offtaker_tax_rate_fraction" => offtaker_tax,
+                        "owner_discount_rate_fraction" => owner_disc, "owner_tax_rate_fraction" => owner_tax,
+                        "third_party_ownership" => third_party,
+                        "other_capital_costs" => C, "other_annual_costs" => A,
+                        "other_capital_costs_bau" => Cb, "other_annual_costs_bau" => Ab)
+                )
+                ms = [Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false)) for _ in 1:2]
+                f = run_reopt(ms, d)["Financial"]
+                for m in ms
+                    finalize(backend(m))
+                    empty!(m)
+                end
+                GC.gc()
+                return f
+            end
+
+            @testset "Direct ownership" begin
+                f = run_case(false)
+                # The site is the owner, so both cost pairs use the offtaker rates
+                owner_pv = pv_after_tax(C, A, offtaker_disc, offtaker_tax)
+                site_pv = pv_after_tax(Cb, Ab, offtaker_disc, offtaker_tax)
+                @test f["lifecycle_other_capital_costs"] + f["lifecycle_other_annual_costs_after_tax"] ≈ owner_pv rtol=1e-6
+                @test f["lifecycle_other_capital_costs_bau"] + f["lifecycle_other_annual_costs_after_tax_bau"] ≈ site_pv rtol=1e-6
+                @test f["npv"] ≈ site_pv - owner_pv atol=1.0
+
+                # Optimal minus BAU cash flows: capital costs in year 0, then after-tax annual costs plus depreciation tax savings
+                net = f["offtaker_annual_free_cashflows"] .- f["offtaker_annual_free_cashflows_bau"]
+                @test net[1] ≈ -(C - Cb) atol=0.1
+                @test all(isapprox.(net[2:end], -(A - Ab) * (1 - offtaker_tax) + (C - Cb) / N * offtaker_tax, atol=0.1))
+            end
+
+            @testset "Third-party ownership" begin
+                f = run_case(true)
+                owner_pv = pv_after_tax(C, A, owner_disc, owner_tax)
+                site_pv = pv_after_tax(Cb, Ab, offtaker_disc, offtaker_tax)
+                # Owner costs are converted to the offtaker's perspective by the third party factor; site costs are not
+                third_party_factor = (annuity(offtaker_disc) * (1 - offtaker_tax)) / (annuity(owner_disc) * (1 - owner_tax))
+                @test f["lifecycle_other_capital_costs"] + f["lifecycle_other_annual_costs_after_tax"] ≈ third_party_factor * owner_pv rtol=1e-6
+                @test f["lifecycle_other_capital_costs_bau"] + f["lifecycle_other_annual_costs_after_tax_bau"] ≈ site_pv rtol=1e-6
+                @test f["npv"] ≈ site_pv - third_party_factor * owner_pv atol=1.0
+
+                # The developer pays C in year 0, and its net present cost is the owner's after-tax cost
+                @test f["developer_annual_free_cashflows"][1] ≈ -C atol=0.1
+                @test f["net_present_cost"] ≈ owner_pv atol=1.0
+                # The site pays Cb in year 0 of the BAU case
+                @test f["offtaker_annual_free_cashflows_bau"][1] ≈ -Cb atol=0.1
+            end
+        end
+
         @testset "Heating loads and addressable load fraction" begin
             # Default LargeOffice CRB with SpaceHeatingLoad and DomesticHotWaterLoad are served by ExistingBoiler
             m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
@@ -2725,14 +2838,14 @@ else  # run HiGHS tests
 
             # Test outputs
             @test r["ElectricUtility"]["annual_energy_supplied_kwh"] ≈ 0 # no interaction with grid
-            @test r["Financial"]["lifecycle_offgrid_other_capital_costs"] ≈ 2617.092 atol = 0.01 # Check straight line depreciation calc
+            @test r["Financial"]["lifecycle_other_capital_costs"] ≈ 2617.092 atol = 0.01 # Check straight line depreciation calc
             @test sum(r["ElectricLoad"]["offgrid_annual_oper_res_provided_series_kwh"]) >= sum(r["ElectricLoad"]["offgrid_annual_oper_res_required_series_kwh"]) # OR provided >= required
             @test r["ElectricLoad"]["offgrid_load_met_fraction"] >= scen.electric_load.min_load_met_annual_fraction
             @test r["PV"]["size_kw"] ≈ 5050.0
             f = r["Financial"]
             @test f["lifecycle_generation_tech_capital_costs"] + f["lifecycle_storage_capital_costs"] + f["lifecycle_om_costs_after_tax"] +
                   f["lifecycle_fuel_costs_after_tax"] + f["lifecycle_chp_standby_cost_after_tax"] + f["lifecycle_elecbill_after_tax"] +
-                  f["lifecycle_offgrid_other_annual_costs_after_tax"] + f["lifecycle_offgrid_other_capital_costs"] +
+                  f["lifecycle_other_annual_costs_after_tax"] + f["lifecycle_other_capital_costs"] +
                   f["lifecycle_outage_cost"] + f["lifecycle_MG_upgrade_and_fuel_cost"] -
                   f["lifecycle_production_incentive_after_tax"] ≈ f["lcc"] atol = 1.0
 
@@ -2754,11 +2867,11 @@ else  # run HiGHS tests
             @test r["Generator"]["annual_energy_produced_kwh"] ≈ 99.0
             @test r["Generator"]["year_one_fuel_cost_before_tax"] ≈ 22.57
             @test r["Generator"]["lifecycle_fuel_cost_after_tax"] ≈ 205.35
-            other_offgrid_capex_before_tax = post["Financial"]["offgrid_other_capital_costs"]
-            other_offgrid_capex_after_tax = value(m[Symbol("OffgridOtherCapexAfterDepr")])
-            @test r["Financial"]["initial_capital_costs"] ≈ 100 * (700) + other_offgrid_capex_before_tax
-            @test r["Financial"]["lifecycle_capital_costs"] ≈ 100 * (700 + 324.235442 * (1 - 0.26)) + other_offgrid_capex_after_tax atol = 0.1 # replacement in yr 10 is considered tax deductible
-            @test r["Financial"]["initial_capital_costs_after_incentives"] ≈ 700 * 100 + other_offgrid_capex_after_tax atol = 0.1
+            other_capex_before_tax = post["Financial"]["other_capital_costs"]
+            other_capex_after_tax = value(m[Symbol("OtherCapexAfterDepr")])
+            @test r["Financial"]["initial_capital_costs"] ≈ 100 * (700) + other_capex_before_tax
+            @test r["Financial"]["lifecycle_capital_costs"] ≈ 100 * (700 + 324.235442 * (1 - 0.26)) + other_capex_after_tax atol = 0.1 # replacement in yr 10 is considered tax deductible
+            @test r["Financial"]["initial_capital_costs_after_incentives"] ≈ 700 * 100 + other_capex_after_tax atol = 0.1
             @test r["Financial"]["replacements_future_cost_after_tax"] ≈ 700 * 100
             @test r["Financial"]["replacements_present_cost_after_tax"] ≈ 100 * (324.235442 * (1 - 0.26)) atol = 0.1
             generator_hours_runtime = sum(x -> x > 0, r["Generator"]["electric_to_load_series_kw"]) + sum(x -> x > 0, r["Generator"]["electric_to_storage_series_kw"])
@@ -2800,7 +2913,7 @@ else  # run HiGHS tests
             f = results["Financial"]
             @test f["lifecycle_generation_tech_capital_costs"] + f["lifecycle_storage_capital_costs"] + f["lifecycle_om_costs_after_tax"] +
                   f["lifecycle_fuel_costs_after_tax"] + f["lifecycle_chp_standby_cost_after_tax"] + f["lifecycle_elecbill_after_tax"] +
-                  f["lifecycle_offgrid_other_annual_costs_after_tax"] + f["lifecycle_offgrid_other_capital_costs"] +
+                  f["lifecycle_other_annual_costs_after_tax"] + f["lifecycle_other_capital_costs"] +
                   f["lifecycle_outage_cost"] + f["lifecycle_MG_upgrade_and_fuel_cost"] -
                   f["lifecycle_production_incentive_after_tax"] ≈ f["lcc"] atol = 1.0
 

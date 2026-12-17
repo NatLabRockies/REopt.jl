@@ -140,8 +140,17 @@ function run_reopt(ms::AbstractArray{T, 1}, p::REoptInputs) where T <: JuMP.Abst
 		bau_inputs = BAUInputs(p)
 		inputs = ((ms[1], bau_inputs), (ms[2], p))
 		rs = Any[0, 0]
-		Threads.@threads for i = 1:2
-			rs[i] = run_reopt(inputs[i])
+		if bau_emissions_require_dispatch(p, bau_inputs)
+			# The optimal CO2 constraints need the BAU baseline from the import-capped BAU dispatch
+			rs[1] = run_reopt(inputs[1])
+			if typeof(rs[1]) <: Dict && rs[1]["status"] != "error"
+				update_bau_emissions_from_dispatch!(p, bau_inputs, ms[1])
+				rs[2] = run_reopt(inputs[2])
+			end
+		else
+			Threads.@threads for i = 1:2
+				rs[i] = run_reopt(inputs[i])
+			end
 		end
 		if typeof(rs[1]) <: Dict && typeof(rs[2]) <: Dict && rs[1]["status"] != "error" && rs[2]["status"] != "error"
 			# TODO when a model is infeasible the JuMP.Model is returned from run_reopt (and not the results Dict)
@@ -255,7 +264,6 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
     m[:TotalProductionIncentive] = 0
 	m[:dvComfortLimitViolationCost] = 0.0
 	m[:TotalCHPStandbyCharges] = 0
-	m[:OffgridOtherCapexAfterDepr] = 0.0
     m[:GHPCapCosts] = 0.0
     m[:GHPOMCosts] = 0.0
 	m[:AvoidedCapexByGHP] = 0.0
@@ -375,6 +383,10 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 		add_export_constraints(m, p)
 	end
 
+	if !isempty(p.s.electric_utility.grid_import_limit_kw)
+		add_grid_import_limit_constraints(m, p)
+	end
+
 	if !isempty(p.s.electric_tariff.monthly_demand_rates)
 		add_monthly_peak_constraint(m, p)
 	end
@@ -487,11 +499,12 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
 	add_lifecycle_emissions_calcs(m,p)
 	add_emissions_constraints(m,p)
 	
-	if p.s.settings.off_grid_flag
-		offgrid_other_capex_depr_savings = get_offgrid_other_capex_depreciation_savings(p.s.financial.offgrid_other_capital_costs, 
-			p.s.financial.owner_discount_rate_fraction, p.s.financial.analysis_years, p.s.financial.owner_tax_rate_fraction)
-		m[:OffgridOtherCapexAfterDepr] = p.s.financial.offgrid_other_capital_costs - offgrid_other_capex_depr_savings 
-	end
+	other_capex, other_annual, other_tax_rate, other_discount_rate, other_factor = other_costs_inputs(p)
+	other_capex_depr_savings = get_other_capex_depreciation_savings(other_capex, other_discount_rate, 
+		p.s.financial.analysis_years, other_tax_rate)
+	m[:OtherCapexAfterDepr] = other_factor * (other_capex - other_capex_depr_savings)
+	m[:OtherAnnualCostsAfterTax] = other_factor * other_annual * (1 - other_tax_rate) *
+		annuity(p.s.financial.analysis_years, p.s.financial.om_cost_escalation_rate_fraction, other_discount_rate)
 
 	for b in p.s.storage.types.elec
 		if p.s.storage.attr[b].model_degradation
@@ -531,11 +544,11 @@ function build_reopt!(m::JuMP.AbstractModel, p::REoptInputs)
         # Subtract Incentives, which are taxable
 		m[:TotalProductionIncentive] * (1 - p.s.financial.owner_tax_rate_fraction) + 
 
-		# Additional annual costs, tax deductible for owner (only applies when `off_grid_flag` is true)
-		p.s.financial.offgrid_other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction) +
+		# Additional annual costs, tax deductible for owner
+		m[:OtherAnnualCostsAfterTax] +
 
-		# Additional capital costs, depreciable (only applies when `off_grid_flag` is true)
-		m[:OffgridOtherCapexAfterDepr] -
+		# Additional capital costs, depreciable
+		m[:OtherCapexAfterDepr] -
 
 		# Subtract capital expenditures avoided by inclusion of GHP and residual present value of GHX.
 		m[:AvoidedCapexByGHP] - m[:ResidualGHXCapCost] - 
