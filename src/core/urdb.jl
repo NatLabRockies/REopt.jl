@@ -554,10 +554,17 @@ function parse_urdb_lookback_charges(d::Dict)
     lookback_percent = Float64(get(d, "lookbackpercent", 0.0))
     lookback_range = Int64(get(d, "lookbackrange", 0.0))
 
-    if lookback_range == 0 && length(lookback_months) == 12
-        lookback_months = collect(1:12)[lookback_months .== 1]
-    elseif lookback_range !=0 && length(lookback_months) == 12
-        throw(@warn("URDB rate contains both lookbackRange and lookbackMonths. Only lookbackRange will apply."))
+    if length(lookback_months) == 12
+        if lookback_range == 0
+            lookback_months = collect(1:12)[lookback_months .== 1]
+        else
+            # URDB returns lookbackMonths as twelve zeros (or falses) for rates that use
+            # lookbackRange, so only warn when a month is actually flagged.
+            if any(lookback_months .== 1)
+                @warn "URDB rate contains both lookbackRange and lookbackMonths. Only lookbackRange will apply."
+            end
+            lookback_months = Int[]
+        end
     end
 
     return lookback_months, lookback_percent, lookback_range

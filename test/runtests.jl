@@ -2038,6 +2038,42 @@ else  # run HiGHS tests
                 empty!(m)
                 GC.gc()
 
+                # 4. Testing URDB rate with lookbackRange. URDB returns lookbackMonths as twelve
+                # zeros alongside a nonzero lookbackRange; this used to stop the run.
+                d = JSON.parsefile("./scenarios/lookback_rate.json")
+                delete!(d, "PV")
+                delete!(d, "Storage")
+                d["ElectricLoad"]["loads_kw"] = [100 for i in range(1, 8760)]
+                d["ElectricLoad"]["loads_kw"][22] = 200 # Jan peak
+                d["ElectricLoad"]["loads_kw"][2403] = 400 # April peak
+                d["ElectricLoad"]["loads_kw"][4088] = 500 # June peak
+                d["ElectricLoad"]["loads_kw"][8333] = 300 # Dec peak
+                d["ElectricLoad"]["year"] = 2022
+                d["ElectricTariff"] = Dict("urdb_response" => Dict(
+                    "energyratestructure" => [[Dict("rate" => 0.01, "unit" => "kWh")]],
+                    "energyweekdayschedule" => [zeros(Int, 24) for _ in 1:12],
+                    "energyweekendschedule" => [zeros(Int, 24) for _ in 1:12],
+                    "flatdemandstructure" => [[Dict("rate" => 10.0)]],
+                    "flatdemandmonths" => zeros(Int, 12),
+                    "lookbackpercent" => 0.75,
+                    "lookbackrange" => 6,
+                    "lookbackmonths" => zeros(Int, 12)
+                ))
+
+                m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                r = run_reopt(m, REoptInputs(Scenario(d)))
+
+                monthly_peaks = [225, 225, 225, 400, 300, 500, 375, 375, 375, 375, 375, 375] # same as case 3
+                @test r["ElectricTariff"]["year_one_demand_cost_before_tax"] ≈ 10.0 * sum(monthly_peaks)
+                finalize(backend(m))
+                empty!(m)
+                GC.gc()
+
+                # 5. A URDB rate that flags lookbackMonths and also sets lookbackRange warns, and the range applies
+                u = Dict("lookbackpercent" => 0.75, "lookbackrange" => 6, "lookbackmonths" => [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+                lookback = @test_logs (:warn, r"Only lookbackRange will apply") REopt.parse_urdb_lookback_charges(u)
+                @test lookback == (Int[], 0.75, 6)
+
             end
 
             @testset "Blended tariff" begin
