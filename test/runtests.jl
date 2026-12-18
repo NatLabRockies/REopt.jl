@@ -2140,6 +2140,31 @@ else  # run HiGHS tests
                 GC.gc()
             end
 
+            @testset "Daily energy tiers (kWh daily)" begin
+                # 0-10 kWh per day at 0.30, above that at 0.40. 15 kWh/day Jan-Jun, 8 kWh/day Jul-Dec.
+                # 2024 profiles keep Feb 29 and drop Dec 31, so each month's limit is 10 kWh times
+                # the days that month has in the profile.
+                profile_days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 30]
+                daily_kwh = [15, 15, 15, 15, 15, 15, 8, 8, 8, 8, 8, 8]
+                loads_kw = vcat([fill(daily_kwh[mth] / 24, 24 * profile_days[mth]) for mth in 1:12]...)
+                flat_schedule = [zeros(Int, 24) for _ in 1:12]
+                u = Dict("energyratestructure" => [[Dict("max" => 10, "rate" => 0.30, "unit" => "kWh daily"),
+                                                    Dict("rate" => 0.40, "unit" => "kWh daily")]],
+                         "energyweekdayschedule" => flat_schedule, "energyweekendschedule" => flat_schedule)
+                d = Dict("Site" => Dict("latitude" => 39.29, "longitude" => -76.61),
+                         "ElectricLoad" => Dict("loads_kw" => loads_kw, "year" => 2024),
+                         "ElectricTariff" => Dict("urdb_response" => u))
+                s = Scenario(d)
+                @test s.electric_tariff.energy_tier_limits[:, 1] ≈ 10.0 .* profile_days
+                m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                r = run_reopt(m, REoptInputs(s))
+                daily_cost(k) = 0.30 * min(k, 10) + 0.40 * max(k - 10, 0)
+                @test r["ElectricTariff"]["year_one_energy_cost_before_tax"] ≈ sum(profile_days .* daily_cost.(daily_kwh)) atol=0.01
+                finalize(backend(m))
+                empty!(m)
+                GC.gc()
+            end
+
             @testset "Demand and Energy Tier Limits Big-M Setup" begin
                 d = JSON.parsefile("./scenarios/tiered_energy_demand.json")
                 s = Scenario(d)

@@ -268,17 +268,23 @@ function parse_urdb_energy_costs(d::Dict, year::Int; time_steps_per_hour=1, bigM
     for tier in range(1, stop=n_energy_tiers)
 
         for month in range(1, stop=12)
+            n_days = daysinmonth(Date(string(year) * "-" * string(month)))
+            if month == 12 && isleapyear(year)
+                n_days -= 1
+            end
+
             # NOTE: periods are zero indexed in URDB
             period = Int(d["energyweekdayschedule"][month][1] + 1)
             for tier in range(1, stop=n_energy_tiers)
                 # tiered energy schedules are assumed to be consistent for each month (i.e., the first hour can represent all 24 hours of the schedule).
-                tier_limit = get(d["energyratestructure"][period][tier], "max", bigM)
+                tier_dict = d["energyratestructure"][period][tier]
+                tier_limit = get(tier_dict, "max", bigM)
+                # Daily limits ("kWh daily") apply to every day in the month, so the monthly
+                # limit is the daily one times the days the load profile has in that month.
+                if haskey(tier_dict, "max") && string(get(tier_dict, "unit", "kWh")) == "kWh daily"
+                    tier_limit *= n_days
+                end
                 energy_tier_limits_kwh[month, tier] = round(tier_limit, digits=3)
-            end
-
-            n_days = daysinmonth(Date(string(year) * "-" * string(month)))
-            if month == 12 && isleapyear(year)
-                n_days -= 1
             end
 
             for day in range(1, stop=n_days)
@@ -298,7 +304,7 @@ function parse_urdb_energy_costs(d::Dict, year::Int; time_steps_per_hour=1, bigM
                     else
                         tier_use = tier
                     end
-                    if "unit" in keys(d["energyratestructure"][period][tier_use]) && string(d["energyratestructure"][period][tier_use]["unit"]) != "kWh"
+                    if "unit" in keys(d["energyratestructure"][period][tier_use]) && !(string(d["energyratestructure"][period][tier_use]["unit"]) in ("kWh", "kWh daily"))
                         throw(@error("URDB energy tiers have non-standard units of " * d["energyratestructure"][period][tier_use]["unit"]))
                     end
                     total_rate = (get(d["energyratestructure"][period][tier_use], "rate", 0) + 
