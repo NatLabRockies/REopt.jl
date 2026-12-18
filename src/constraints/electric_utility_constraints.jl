@@ -330,7 +330,7 @@ end
 
 function add_mincharge_constraint(m, p; _n="")
     @constraint(m, 
-        m[Symbol("MinChargeAdder"*_n)] >= m[Symbol("TotalMinCharge"*_n)] - ( m[Symbol("TotalEnergyChargesUtil"*_n)] + 
+        m[Symbol("MinChargeAdder"*_n)] >= p.pwf_e * m[Symbol("TotalMinCharge"*_n)] - ( m[Symbol("TotalEnergyChargesUtil"*_n)] + 
         m[Symbol("TotalDemandCharges"*_n)] + m[Symbol("TotalExportBenefit"*_n)] + m[Symbol("TotalFixedCharges"*_n)] )
     )
 end
@@ -391,7 +391,7 @@ function add_energy_tier_constraints(m, p; _n="")
     ## Constraint (10c): One tier must be full before any usage in next tier
     @constraint(m, [mth in p.months, tier in 2:p.s.electric_tariff.n_energy_tiers],
         b[mth, tier] * bigM_energy_tier_limits[mth, tier-1] - 
-        sum( m[Symbol("dvGridPurchase"*_n)][ts, tier-1] for ts in p.s.electric_tariff.time_steps_monthly[mth]) 
+        p.hours_per_time_step * sum( m[Symbol("dvGridPurchase"*_n)][ts, tier-1] for ts in p.s.electric_tariff.time_steps_monthly[mth]) 
         <= 0
     )
     # TODO implement NewMaxUsageInTier
@@ -557,9 +557,11 @@ function get_electric_demand_tiers_bigM(p::REoptInputs, tou::Bool)
     end
     bigM_demand_tier_limits = zeros(length(periods),num_tiers)
     for period in periods
-        bigM_demand_tier_limits[period, 1] = tier_limits[period, 1]
+        # URDB demand tier "max" values are cumulative kW upper bounds, like energy tiers.
+        tier_sizes = tier_sizes_from_cumulative_limits(tier_limits[period, :])
+        bigM_demand_tier_limits[period, 1] = tier_sizes[1]
         for tier in 2:num_tiers
-            bigM_demand_tier_limits[period, tier] = min(bigM, tier_limits[period, tier])
+            bigM_demand_tier_limits[period, tier] = min(bigM, tier_sizes[tier])
         end
     end
     return bigM_demand_tier_limits
@@ -590,10 +592,29 @@ function get_electric_energy_tiers_bigM(p::REoptInputs)
     bigM_energy_tier_limits = zeros(12,p.s.electric_tariff.n_energy_tiers)
     for mth in p.months
         monthly_bigM = added_energy + sum(bigM_hourly_load[ts] for ts in p.s.electric_tariff.time_steps_monthly[mth])
-        bigM_energy_tier_limits[mth,1] = p.s.electric_tariff.energy_tier_limits[mth, 1]
+        # URDB tier "max" values are cumulative upper bounds (tiers max 500, max 700 mean
+        # 0-500 kWh and 501-700 kWh), so each tier holds the difference from the one below.
+        tier_sizes = tier_sizes_from_cumulative_limits(p.s.electric_tariff.energy_tier_limits[mth, :])
+        bigM_energy_tier_limits[mth,1] = tier_sizes[1]
         for u in 2:p.s.electric_tariff.n_energy_tiers
-            bigM_energy_tier_limits[mth, u] = min(monthly_bigM, p.s.electric_tariff.energy_tier_limits[mth, u])
+            bigM_energy_tier_limits[mth, u] = min(monthly_bigM, tier_sizes[u])
         end
     end
     return bigM_energy_tier_limits
+end
+
+
+"""
+    tier_sizes_from_cumulative_limits(limits::AbstractVector{<:Real})
+
+Convert cumulative tier upper bounds (URDB `max`) into the size of each tier.
+`[500, 700, 1e10]` becomes `[500, 200, 1e10 - 700]`. A tier whose bound does not
+exceed the previous one gets size zero.
+"""
+function tier_sizes_from_cumulative_limits(limits::AbstractVector{<:Real})
+    sizes = Float64.(collect(limits))
+    for u in length(sizes):-1:2
+        sizes[u] = max(limits[u] - limits[u-1], 0.0)
+    end
+    return sizes
 end

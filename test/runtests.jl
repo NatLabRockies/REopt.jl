@@ -2040,6 +2040,95 @@ else  # run HiGHS tests
 
             end
 
+            @testset "URDB tiers are cumulative upper bounds" begin
+                flat_schedule = [zeros(Int, 24) for _ in 1:12]
+                function urdb_energy_tiers(tiers)
+                    Dict("energyratestructure" => [tiers], "energyweekdayschedule" => flat_schedule,
+                         "energyweekendschedule" => flat_schedule)
+                end
+                function run_bau(urdb_response, loads_kw; year=2023, time_steps_per_hour=1)
+                    d = Dict("Site" => Dict("latitude" => 39.29, "longitude" => -76.61),
+                             "ElectricLoad" => Dict("loads_kw" => loads_kw, "year" => year),
+                             "ElectricTariff" => Dict("urdb_response" => urdb_response),
+                             "Settings" => Dict("time_steps_per_hour" => time_steps_per_hour))
+                    m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                    r = run_reopt(m, REoptInputs(Scenario(d)))
+                    finalize(backend(m))
+                    empty!(m)
+                    GC.gc()
+                    return r["ElectricTariff"]
+                end
+                days_2023 = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                monthly_kwh = 4.0 * 24 .* days_2023  # 4 kW all year
+
+                @test REopt.tier_sizes_from_cumulative_limits([500.0, 700.0, 1.0e10]) == [500.0, 200.0, 1.0e10 - 700.0]
+
+                # Inclining: 0-500 kWh at 0.10, 501-1500 at 0.15, over 1500 at 0.25
+                inclining(k) = 0.10 * min(k, 500) + 0.15 * clamp(k - 500, 0, 1000) + 0.25 * max(k - 1500, 0)
+                u = urdb_energy_tiers([Dict("max" => 500, "rate" => 0.10), Dict("max" => 1500, "rate" => 0.15), Dict("rate" => 0.25)])
+                @test run_bau(u, fill(4.0, 8760))["year_one_energy_cost_before_tax"] ≈ sum(inclining.(monthly_kwh)) atol=0.01
+
+                # Declining, hourly and 15-minute: the fill order must hold in kWh at any time step
+                declining(k) = 0.20 * min(k, 500) + 0.15 * clamp(k - 500, 0, 1000) + 0.05 * max(k - 1500, 0)
+                u = urdb_energy_tiers([Dict("max" => 500, "rate" => 0.20), Dict("max" => 1500, "rate" => 0.15), Dict("rate" => 0.05)])
+                @test run_bau(u, fill(4.0, 8760))["year_one_energy_cost_before_tax"] ≈ sum(declining.(monthly_kwh)) atol=0.01
+                @test run_bau(u, fill(4.0, 8760 * 4); time_steps_per_hour=4)["year_one_energy_cost_before_tax"] ≈ sum(declining.(monthly_kwh)) atol=0.01
+
+                # Three-tier facility demand: 0-50 kW at 5, 50-100 kW at 10, over 100 kW at 20; 120 kW peak
+                u = urdb_energy_tiers([Dict("rate" => 0.0)])
+                u["flatdemandstructure"] = [[Dict("max" => 50, "rate" => 5.0), Dict("max" => 100, "rate" => 10.0), Dict("rate" => 20.0)]]
+                u["flatdemandmonths"] = zeros(Int, 12)
+                @test run_bau(u, fill(120.0, 8760))["year_one_demand_cost_before_tax"] ≈ 12 * (50 * 5 + 50 * 10 + 20 * 20) atol=0.01
+            end
+
+            @testset "Minimum charge" begin
+                # $0.12/kWh, $10/month fixed, $25/month minimum, 50 kWh every month:
+                # 12 * (6 + 10) = 192 billed against a 12 * 25 = 300 minimum.
+                flat_schedule = [zeros(Int, 24) for _ in 1:12]
+                u = Dict("energyratestructure" => [[Dict("rate" => 0.12)]], "energyweekdayschedule" => flat_schedule,
+                         "energyweekendschedule" => flat_schedule, "fixedchargefirstmeter" => 10.0,
+                         "fixedchargeunits" => "\$/month", "mincharge" => 25.0, "minchargeunits" => "\$/month")
+                days_2023 = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                loads_kw = vcat([fill(50.0 / (24 * n), 24 * n) for n in days_2023]...)
+                d = Dict("Site" => Dict("latitude" => 39.29, "longitude" => -76.61),
+                         "ElectricLoad" => Dict("loads_kw" => loads_kw, "year" => 2023),
+                         "ElectricTariff" => Dict("urdb_response" => u))
+                m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                r = run_reopt(m, REoptInputs(Scenario(d)))
+                @test r["ElectricTariff"]["year_one_min_charge_adder_before_tax"] ≈ 300 - 192 atol=0.01
+                finalize(backend(m))
+                empty!(m)
+                GC.gc()
+            end
+
+            @testset "Leap-year December TOU demand windows" begin
+                # Demand is charged 2-7 pm only; base load 1 kW with a single 100 kW hour.
+                # 2024 profiles keep Feb 29 and drop Dec 31, so Nov 30 is profile day 335 (1-based).
+                peak = [vcat(zeros(Int, 14), ones(Int, 5), zeros(Int, 5)) for _ in 1:12]
+                off = [zeros(Int, 24) for _ in 1:12]
+                function tou_demand_cost(weekend_schedule, day_of_year, hour)
+                    u = Dict("energyratestructure" => [[Dict("rate" => 0.0)]], "energyweekdayschedule" => off,
+                             "energyweekendschedule" => off,
+                             "demandratestructure" => [[Dict("rate" => 0.0)], [Dict("rate" => 10.0)]],
+                             "demandweekdayschedule" => peak, "demandweekendschedule" => weekend_schedule)
+                    loads_kw = ones(8760)
+                    loads_kw[(day_of_year - 1) * 24 + hour + 1] = 100.0
+                    d = Dict("Site" => Dict("latitude" => 39.29, "longitude" => -76.61),
+                             "ElectricLoad" => Dict("loads_kw" => loads_kw, "year" => 2024),
+                             "ElectricTariff" => Dict("urdb_response" => u))
+                    m = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                    r = run_reopt(m, REoptInputs(Scenario(d)))
+                    finalize(backend(m))
+                    empty!(m)
+                    GC.gc()
+                    return r["ElectricTariff"]["year_one_demand_cost_before_tax"]
+                end
+                # Every day on-peak, spike Sat Nov 30 at 3 pm: billed in November only
+                @test tou_demand_cost(peak, 335, 15) ≈ 11 * 10 + 100 * 10 atol=0.01
+                # Weekdays only, spike Fri Dec 6 at 3 pm: billed in December
+                @test tou_demand_cost(off, 341, 15) ≈ 11 * 10 + 100 * 10 atol=0.01
+            end
+
             @testset "Blended tariff" begin
                 model = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
                 results = run_reopt(model, "./scenarios/no_techs.json")

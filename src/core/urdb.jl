@@ -459,25 +459,23 @@ end
 return Array{Int, 1} for time_steps in ratchet (aka period)
 """
 function get_tou_demand_steps(d::Dict; year::Int, month::Int, period::Int, time_steps_per_hour=1)
-    if month > 1
-        plus_days = 0
-        if month == 12 && isleapyear(year)
-            plus_days -= 1
-        end
-        for m in range(1, stop=month-1)
-            plus_days += daysinmonth(Date(string(year) * "-" * string(m)))
-        end
-        start_hour = 1 + plus_days * 24
-        start_step = 1 + plus_days * 24 * time_steps_per_hour
-    else
-        start_hour = 1
-        start_step = 1
+    plus_days = 0
+    for m in range(1, stop=month-1)
+        plus_days += daysinmonth(Date(string(year) * "-" * string(m)))
+    end
+    start_step = 1 + plus_days * 24 * time_steps_per_hour
+
+    # Leap years keep Feb 29 and drop Dec 31 (see get_monthly_time_steps), so December
+    # has 30 days in the load profile. Its windows start on Dec 1, like every other month.
+    n_days = daysinmonth(Date(string(year) * "-" * string(month)))
+    if month == 12 && isleapyear(year)
+        n_days -= 1
     end
 
     step_of_year = start_step
     step_array = Int[]
 
-    for day in range(1, stop=daysinmonth(Date(string(year) * "-" * string(month))))
+    for day in range(1, stop=n_days)
         for hour in range(1, stop=24)
             if (dayofweek(Date(year, month, day)) < 6 && 
                 d["demandweekdayschedule"][month][hour] == period) ||

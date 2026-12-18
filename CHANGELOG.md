@@ -24,6 +24,14 @@ Classify the change according to the following categories:
     ### Deprecated
     ### Removed
 
+## tariff-fixes
+### Fixed
+- `src/constraints/electric_utility_constraints.jl`: URDB tier **max** values are read as cumulative upper bounds, as URDB stores them. They were read as the size of each tier, which mis-billed every rate with three or more energy or demand tiers. The reported **energy_rate_tier_limits** are unchanged.
+- `src/constraints/electric_utility_constraints.jl`: the energy tier fill-order constraint multiplies grid purchases by _hours_per_time_step_, so sub-hourly runs no longer treat a tier as full at a fraction of its size.
+- `src/constraints/electric_utility_constraints.jl`: the minimum charge is multiplied by _pwf_e_ before it is compared with the lifecycle energy, demand, export and fixed charges, so **min_monthly_charge** and **annual_min_charge** apply when a year's bill is below the minimum.
+- `src/core/urdb.jl`, `src/results/electric_tariff.jl`: in leap years, December TOU demand windows run from Dec 1 to Dec 30 of the load profile, matching `get_monthly_time_steps`. They ran from Nov 30 and tested each day against the next calendar day's weekday or weekend schedule.
+- `src/core/scenario.jl`, `src/core/reopt.jl`, `src/core/reopt_inputs.jl`, `src/logging.jl`, `src/mpc/*.jl`: JSON files are parsed with _dicttype=Dict{String,Any}_ and **Scenario** and `run_reopt` accept any _AbstractDict_, so `run_reopt(m, path)` works with JSON.jl 1.x. The error handler creates the logger if it does not exist yet.
+
 ## v1.1.0
 ### Added
 - `src/core/chp.jl`: optional dual-fuel **CHP** inputs. A second fuel is set with **fuel2_type**, **fuel2_cost_per_mmbtu**, **fuel2_cost_escalation_rate_fraction**, **fuel2_renewable_energy_fraction** and **fuel2_emissions_factor_lb_{CO2,NOx,SO2,PM25}_per_mmbtu**. It is used either to top up a limited fuel 1, with **fuel_max_period** (`"hour"`, `"day"`, `"week"` or `"month"`) and **fuel_max_mmbtu_per_period**, or in place of fuel 1 from **fuel2_switch_start_year** on. **fuel_max_period** without a fuel 2 is a cap on the CHP fuel use. `"custom"` is now an allowed **fuel_type** and **fuel2_type**, with the escalation rate and emissions factors provided as inputs (the renewable fraction defaults to 0.0).

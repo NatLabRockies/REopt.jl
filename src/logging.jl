@@ -146,6 +146,10 @@ The purpose of this function is to extract warnings and errors from REopt logger
 """
 function logger_to_dict()
 
+	# An error raised before Scenario(d::Dict) runs (missing file, bad JSON) arrives
+	# here before the REopt logger exists.
+	isdefined(@__MODULE__, :logREopt) || instantiate_logger()
+
 	d = Dict()
 	d["warnings"] = []
 	d["errors"] = []

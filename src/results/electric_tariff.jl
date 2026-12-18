@@ -150,8 +150,6 @@ function add_electric_tariff_results(m::JuMP.AbstractModel, p::REoptInputs, d::D
     else
         dr = DateTime(p.s.electric_load.year):Dates.Minute(Int(60*p.hours_per_time_step)):DateTime(p.s.electric_load.year,12,31,23,59)
     end
-    # Shift required to capture months identification in leap year.
-    ts_shift = Int(24/p.hours_per_time_step)
     
     r["monthly_energy_cost_series_before_tax"] = []
     for mth in 1:12
@@ -185,7 +183,7 @@ function add_electric_tariff_results(m::JuMP.AbstractModel, p::REoptInputs, d::D
                 p.s.electric_tariff.tou_demand_rates[:,tier],
                 value.(m[Symbol("dvPeakDemandTOU"*_n)][:,tier]))
 
-            idx = a[1] + ts_shift # DateTime element to inspect for month determination. Shift ts by a day in case of leap year to capture December TOU ratchets.
+            idx = a[1] # first time step of the ratchet identifies its month
             
             push!(r["tou_demand_metrics"]["month"], monthabbr(dr[idx]))
             push!(r["tou_demand_metrics"]["tier"], tier)

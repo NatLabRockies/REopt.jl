@@ -1129,12 +1129,25 @@ end
 
 
 """
+    Scenario(d::AbstractDict; kwargs...)
+
+Accept any dictionary type, such as the `JSON.Object` that JSON.jl 1.x returns from
+`JSON.parsefile`, by converting it (and nested dictionaries) to `Dict{String, Any}`.
+"""
+Scenario(d::AbstractDict; kwargs...) = Scenario(to_string_dict(d); kwargs...)
+
+to_string_dict(x::AbstractDict) = Dict{String, Any}(string(k) => to_string_dict(v) for (k, v) in x)
+to_string_dict(x::AbstractVector) = Any[to_string_dict(v) for v in x]
+to_string_dict(x) = x
+
+
+"""
     Scenario(fp::String)
 
 Consruct Scenario from filepath `fp` to JSON with keys aligned with the `Scenario(d::Dict)` method.
 """
 function Scenario(fp::String)
-    Scenario(JSON.parsefile(fp); flex_hvac_from_json=true)
+    Scenario(JSON.parsefile(fp; dicttype=Dict{String,Any}); flex_hvac_from_json=true)
 end
 
 
