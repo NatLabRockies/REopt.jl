@@ -58,6 +58,10 @@
     cambium_cef_metric::String = "cef_load", # Options = ["cef_load", "cef_gen"] # cef_load is the fraction of generation that is clean, for the generation that is allocated to a region’s end-use load; cef_gen is the fraction of generation that is clean within a region
     renewable_energy_fraction_series::Union{Real,Array{<:Real,1}} = Float64[], # Fraction of energy supplied by the grid that is renewable. Can be scalar or timeseries (aligned with time_steps_per_hour)
 ```
+!!! note "Grid limits"
+    Grid import and export limits can be applied in both the optimized and BAU scenarios (default) or just in the optimized scenario.
+    If grid limits are **not** applied in the BAU scenario, users can consider setting `Financial | other_capital (or annual)_costs_bau` to the expected cost of 
+    any upgrades needed to avoid exceeding the grid import limit (or to increase the limit above BAU load) in the BAU scenario.
 
 !!! note "Outage modeling"
     # Indexing

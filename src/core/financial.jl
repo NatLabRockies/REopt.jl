@@ -18,12 +18,13 @@
     microgrid_upgrade_cost_fraction::Real = 0.0
     macrs_five_year::Array{Float64,1} = [0.2, 0.32, 0.192, 0.1152, 0.1152, 0.0576],  # IRS pub 946
     macrs_seven_year::Array{Float64,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
+    min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # minimum up-front capital cost for all technologies, excluding replacement costs and incentives. Does not include other capital costs.
+    max_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # maximum up-front capital cost for all technologies, excluding replacement costs and incentives. Does not include other capital costs.
+    # Additional costs 
     other_capital_costs_optimal::Real = 0.0, # Additional up-front capital cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Straight-line depreciation is applied over analysis_years, reducing the owner's taxable income.
     other_annual_costs_optimal::Real = 0.0 # Additional annual cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Escalated at om_cost_escalation_rate_fraction and tax deductible for the owner. Costs are per year.
     other_capital_costs_bau::Real = 0.0 # Additional up-front capital cost in the BAU case only, always incurred by the site (offtaker), even if third_party_ownership is true. Straight-line depreciation is applied over analysis_years, reducing the offtaker's taxable income.
     other_annual_costs_bau::Real = 0.0 # Additional annual cost in the BAU case only, always incurred by the site (offtaker), even if third_party_ownership is true. Escalated at om_cost_escalation_rate_fraction and tax deductible for the offtaker. Costs are per year.
-    min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # minimum up-front capital cost for all technologies, excluding replacement costs and incentives.
-    max_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # maximum up-front capital cost for all technologies, excluding replacement costs and incentives.
     # Emissions cost inputs
     CO2_cost_per_tonne::Real = 51.0,
     CO2_cost_escalation_rate_fraction::Real = 0.042173,
@@ -46,6 +47,12 @@
             owner_discount_rate_fraction = offtaker_discount_rate_fraction
         end
     ```
+
+!!! note "Other capital and annual costs"
+    The "other_capital" and "other_annual" cost inputs allow users to specify additional capital and annual costs for both the optimal and BAU scenarios, beyond the technology-specific costs already included in the model.
+    If specified, these costs will always be included in the costs for the respective scenarios. 
+    These costs could represent, for instance, additional permitting fees, interconnection costs, outage-related costs, or grid upgrade costs.
+    Users can consider using these cost inputs alongside ElectricUtility.grid_import_limit and ElectricUtility.grid_export_limit to account for potential grid upgrade costs.
 """
 mutable struct Financial
     om_cost_escalation_rate_fraction::Float64
