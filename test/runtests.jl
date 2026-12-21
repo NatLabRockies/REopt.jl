@@ -1124,7 +1124,7 @@ else  # run HiGHS tests
         @testset "Other capital and annual costs" begin
             #=
             No technologies, so utility bills are identical in the optimal and BAU cases and every difference comes from:
-            - other_capital_costs C and other_annual_costs A: optimal case only, paid by the owner
+            - other_capital_costs_optimal C and other_annual_costs_optimal A: optimal case only, paid by the owner
             - other_capital_costs_bau Cb and other_annual_costs_bau Ab: BAU case only, paid by the site (offtaker)
             O&M escalation is zero so the annual costs are the same every year.
             =#
@@ -1143,7 +1143,7 @@ else  # run HiGHS tests
                         "offtaker_discount_rate_fraction" => offtaker_disc, "offtaker_tax_rate_fraction" => offtaker_tax,
                         "owner_discount_rate_fraction" => owner_disc, "owner_tax_rate_fraction" => owner_tax,
                         "third_party_ownership" => third_party,
-                        "other_capital_costs" => C, "other_annual_costs" => A,
+                        "other_capital_costs_optimal" => C, "other_annual_costs_optimal" => A,
                         "other_capital_costs_bau" => Cb, "other_annual_costs_bau" => Ab)
                 )
                 ms = [Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false)) for _ in 1:2]
@@ -2867,7 +2867,7 @@ else  # run HiGHS tests
             @test r["Generator"]["annual_energy_produced_kwh"] ≈ 99.0
             @test r["Generator"]["year_one_fuel_cost_before_tax"] ≈ 22.57
             @test r["Generator"]["lifecycle_fuel_cost_after_tax"] ≈ 205.35
-            other_capex_before_tax = post["Financial"]["other_capital_costs"]
+            other_capex_before_tax = post["Financial"]["other_capital_costs_optimal"]
             other_capex_after_tax = value(m[Symbol("OtherCapexAfterDepr")])
             @test r["Financial"]["initial_capital_costs"] ≈ 100 * (700) + other_capex_before_tax
             @test r["Financial"]["lifecycle_capital_costs"] ≈ 100 * (700 + 324.235442 * (1 - 0.26)) + other_capex_after_tax atol = 0.1 # replacement in yr 10 is considered tax deductible

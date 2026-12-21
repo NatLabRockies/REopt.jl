@@ -14,6 +14,9 @@ The following assumptions are made for the BAU Inputs:
 """
 function BAUInputs(p::REoptInputs)
     bau_scenario = BAUScenario(p.s)
+    if !isempty(bau_scenario.electric_utility.grid_import_limit_kw)
+        check_bau_grid_import_limit(p)
+    end
     techs = Techs(p, bau_scenario)
 
     boiler_efficiency = Dict{String, Float64}()
@@ -397,6 +400,46 @@ end
 
 
 """
+    check_bau_grid_import_limit(p::REoptInputs)
+
+Throw an error if the estimated BAU net electric load exceeds `ElectricUtility.grid_import_limit_kw` in any time step 
+with the grid. The net load is the gross `loads_kw` (after `adjust_load_profile` adds back existing PV and CHP to a net load)
+minus existing PV, CHP, and `Generator` (if `only_runs_during_grid_outage` is false), each at its available existing capacity.
+"""
+function check_bau_grid_import_limit(p::REoptInputs)
+    s = p.s
+    import_limit = s.electric_utility.grid_import_limit_kw
+    net_load_kw = copy(s.electric_load.loads_kw) # loads_kw is gross; if user input were net, this already has any existing PV or CHP added back in.
+    for pv in s.pvs
+        if pv.existing_kw > 0
+            net_load_kw .-= pv.existing_kw .* p.production_factor[pv.name, :].data
+        end
+    end
+    for chp in s.chps
+        if chp.existing_kw > 0
+            net_load_kw .-= chp.existing_kw .* p.production_factor[chp.name, :].data
+        end
+    end
+    if s.generator.existing_kw > 0 && !s.generator.only_runs_during_grid_outage && "Generator" in p.techs.all
+        net_load_kw .-= s.generator.existing_kw .* p.production_factor["Generator", :].data
+    end
+
+    exceeded = [ts for ts in p.time_steps_with_grid if net_load_kw[ts] > import_limit[ts] + 1e-6]
+    if !isempty(exceeded)
+        shortfall, i = findmax(net_load_kw[exceeded] .- import_limit[exceeded])
+        throw(ArgumentError(
+            "The estimated BAU net load (ElectricLoad loads_kw minus existing PV, CHP, and Generator that can run outside outages) " *
+            "exceeds ElectricUtility grid_import_limit_kw in $(length(exceeded)) time steps " *
+            "(largest exceedance $(round(shortfall, digits=2)) kW at time step $(exceeded[i])), so the BAU scenario is infeasible. " *
+            "Increase grid_import_limit_kw, add existing generation, or set ElectricUtility apply_grid_limits_in_bau = false " *
+            "to drop the grid limits from the BAU scenario."
+        ))
+    end
+    return nothing
+end
+
+
+"""
     bau_emissions_require_dispatch(p::REoptInputs, p_bau::REoptInputs)
 
 True when CO2 reduction constraints are requested and a grid import limit applies in the BAU scenario.
@@ -432,7 +475,7 @@ end
     other_costs_inputs(p::REoptInputs)
 
 Return `(capital_costs, annual_costs, tax_rate, discount_rate, third_party_factor)` for the Financial other costs in `p`.
-`other_capital_costs` and `other_annual_costs` are incurred by the owner. In the BAU case, `other_capital_costs_bau` 
+`other_capital_costs_optimal` and `other_annual_costs_optimal` are incurred by the owner. In the BAU case, `other_capital_costs_bau` 
 and `other_annual_costs_bau` are incurred by the site (offtaker), even with third party ownership.
 """
 function other_costs_inputs(p::REoptInputs)
@@ -440,7 +483,7 @@ function other_costs_inputs(p::REoptInputs)
     if p.s isa BAUScenario
         return f.other_capital_costs_bau, f.other_annual_costs_bau, f.offtaker_tax_rate_fraction, f.offtaker_discount_rate_fraction, 1.0
     end
-    return f.other_capital_costs, f.other_annual_costs, f.owner_tax_rate_fraction, f.owner_discount_rate_fraction, p.third_party_factor
+    return f.other_capital_costs_optimal, f.other_annual_costs_optimal, f.owner_tax_rate_fraction, f.owner_discount_rate_fraction, p.third_party_factor
 end
 
 

@@ -569,14 +569,14 @@ function get_kwh_per_gal(t_hot_degF::Real, t_cold_degF::Real, fluid::String="Wat
 end
 
 """
-    The input other_capital_costs is considered to be for depreciable assets. 
+    The input other_capital_costs_optimal is considered to be for depreciable assets. 
     Straight line depreciation is applied, and the depreciation expense is assumed to reduce the owner's taxable income
     Depreciation savings are taken at the end of year 1 and are assumed to accumulate for a period equal to analysis_years.
-    :return npv_other_capex: present value of tax savings from depreciation of assets included in `other_capital_costs`
+    :return npv_other_capex: present value of tax savings from depreciation of assets included in `other_capital_costs_optimal`
 """
-function get_other_capex_depreciation_savings(other_capital_costs::Real, discount_rate::Real, 
+function get_other_capex_depreciation_savings(other_capital_costs_optimal::Real, discount_rate::Real, 
     analysis_years::Int, tax_rate::Real)
-    tax_savings_array = repeat([other_capital_costs/analysis_years*tax_rate], analysis_years) 
+    tax_savings_array = repeat([other_capital_costs_optimal/analysis_years*tax_rate], analysis_years) 
     prepend!(tax_savings_array, 0.0) # savings taken at end of year 1
     npv_other_capex = npv(discount_rate, tax_savings_array)
     return npv_other_capex

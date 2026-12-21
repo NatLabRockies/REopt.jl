@@ -18,8 +18,8 @@
     microgrid_upgrade_cost_fraction::Real = 0.0
     macrs_five_year::Array{Float64,1} = [0.2, 0.32, 0.192, 0.1152, 0.1152, 0.0576],  # IRS pub 946
     macrs_seven_year::Array{Float64,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
-    other_capital_costs::Real = 0.0, # Additional up-front capital cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Straight-line depreciation is applied over analysis_years, reducing the owner's taxable income.
-    other_annual_costs::Real = 0.0 # Additional annual cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Escalated at om_cost_escalation_rate_fraction and tax deductible for the owner. Costs are per year.
+    other_capital_costs_optimal::Real = 0.0, # Additional up-front capital cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Straight-line depreciation is applied over analysis_years, reducing the owner's taxable income.
+    other_annual_costs_optimal::Real = 0.0 # Additional annual cost in the optimal case only, incurred by the owner (the third party if third_party_ownership is true). Escalated at om_cost_escalation_rate_fraction and tax deductible for the owner. Costs are per year.
     other_capital_costs_bau::Real = 0.0 # Additional up-front capital cost in the BAU case only, always incurred by the site (offtaker), even if third_party_ownership is true. Straight-line depreciation is applied over analysis_years, reducing the offtaker's taxable income.
     other_annual_costs_bau::Real = 0.0 # Additional annual cost in the BAU case only, always incurred by the site (offtaker), even if third_party_ownership is true. Escalated at om_cost_escalation_rate_fraction and tax deductible for the offtaker. Costs are per year.
     min_initial_capital_costs_before_incentives::Union{Nothing,Real} = nothing # minimum up-front capital cost for all technologies, excluding replacement costs and incentives.
@@ -64,8 +64,8 @@ mutable struct Financial
     microgrid_upgrade_cost_fraction::Float64
     macrs_five_year::Array{Float64,1}
     macrs_seven_year::Array{Float64,1}
-    other_capital_costs::Float64
-    other_annual_costs::Float64
+    other_capital_costs_optimal::Float64
+    other_annual_costs_optimal::Float64
     other_capital_costs_bau::Float64
     other_annual_costs_bau::Float64
     min_initial_capital_costs_before_incentives::Union{Nothing,Real}
@@ -103,8 +103,8 @@ mutable struct Financial
         microgrid_upgrade_cost_fraction::Real = 0.0,
         macrs_five_year::Array{<:Real,1} = [0.2, 0.32, 0.192, 0.1152, 0.1152, 0.0576],  # IRS pub 946
         macrs_seven_year::Array{<:Real,1} = [0.1429, 0.2449, 0.1749, 0.1249, 0.0893, 0.0892, 0.0893, 0.0446],
-        other_capital_costs::Real = 0.0, # Optimal case only; incurred by the owner. Straight-line depreciation reduces the owner's taxable income.
-        other_annual_costs::Real = 0.0, # Optimal case only; incurred by the owner and tax deductible for the owner.
+        other_capital_costs_optimal::Real = 0.0, # Optimal case only; incurred by the owner. Straight-line depreciation reduces the owner's taxable income.
+        other_annual_costs_optimal::Real = 0.0, # Optimal case only; incurred by the owner and tax deductible for the owner.
         other_capital_costs_bau::Real = 0.0, # BAU case only; incurred by the site (offtaker), even with third party ownership.
         other_annual_costs_bau::Real = 0.0, # BAU case only; incurred by the site (offtaker), even with third party ownership.
         # TODO: remove deprecated offgrid_other_* inputs
@@ -136,12 +136,12 @@ mutable struct Financial
         end
 
         if !isnothing(offgrid_other_capital_costs)
-            @warn "Financial input offgrid_other_capital_costs is deprecated and will be removed in a future release. Use other_capital_costs instead."
-            other_capital_costs = offgrid_other_capital_costs
+            @warn "Financial input offgrid_other_capital_costs is deprecated and will be removed in a future release. Use other_capital_costs_optimal instead."
+            other_capital_costs_optimal = offgrid_other_capital_costs
         end
         if !isnothing(offgrid_other_annual_costs)
-            @warn "Financial input offgrid_other_annual_costs is deprecated and will be removed in a future release. Use other_annual_costs instead."
-            other_annual_costs = offgrid_other_annual_costs
+            @warn "Financial input offgrid_other_annual_costs is deprecated and will be removed in a future release. Use other_annual_costs_optimal instead."
+            other_annual_costs_optimal = offgrid_other_annual_costs
         end
 
         if off_grid_flag && (other_capital_costs_bau != 0.0 || other_annual_costs_bau != 0.0)
@@ -214,8 +214,8 @@ mutable struct Financial
             microgrid_upgrade_cost_fraction,
             macrs_five_year,
             macrs_seven_year,
-            other_capital_costs,
-            other_annual_costs,
+            other_capital_costs_optimal,
+            other_annual_costs_optimal,
             other_capital_costs_bau,
             other_annual_costs_bau,
             min_initial_capital_costs_before_incentives,

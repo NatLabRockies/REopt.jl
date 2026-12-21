@@ -7,7 +7,7 @@
     allow_simultaneous_export_import::Bool = true,  # if true the site has two meters (in effect). Set to false if the export rate is greater than the cost of energy (otherwise, REopt will export before meeting site load).
     grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on purchases from the grid. Can be scalar, monthly (length 12, applied to every time step in each month), or timeseries (aligned with time_steps_per_hour). 
     grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar, monthly (length 12, applied to every time step in each month), or timeseries (aligned with time_steps_per_hour).
-    apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well; this may cause infeasibilities if the grid import limit is less than the BAU load minus existing generation in any timestep. 
+    apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well. An error is thrown if the estimated BAU net load (gross load minus existing PV, CHP, and Generator capacity if it can run outside outages) exceeds grid_import_limit_kw in any time step with the grid. 
 
     # Single Outage Modeling Inputs (Outage Modeling Option 1):
     outage_start_time_step::Int=0,  # for modeling a single outage, with critical load spliced into the baseline load ...
