@@ -426,13 +426,10 @@ function check_bau_grid_import_limit(p::REoptInputs)
 
     exceeded = [ts for ts in p.time_steps_with_grid if net_load_kw[ts] > import_limit[ts] + 1e-6]
     if !isempty(exceeded)
-        shortfall, i = findmax(net_load_kw[exceeded] .- import_limit[exceeded])
-        throw(ArgumentError(
-            "The estimated BAU net load (ElectricLoad loads_kw minus existing PV, CHP, and Generator that can run outside outages) " *
-            "exceeds ElectricUtility grid_import_limit_kw in $(length(exceeded)) time steps " *
-            "(largest exceedance $(round(shortfall, digits=2)) kW at time step $(exceeded[i])), so the BAU scenario is infeasible. " *
-            "Increase grid_import_limit_kw, add existing generation, or set ElectricUtility apply_grid_limits_in_bau = false " *
-            "to drop the grid limits from the BAU scenario."
+        throw(@error(
+            "The estimated BAU net load exceeds ElectricUtility grid_import_limit_kw in $(length(exceeded)) time steps " *
+            ", so the BAU scenario is infeasible. Increase grid_import_limit_kw, add existing generation, " *
+            "or set ElectricUtility apply_grid_limits_in_bau = false to drop the grid limits from the BAU scenario."
         ))
     end
     return nothing
