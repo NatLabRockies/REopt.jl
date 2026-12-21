@@ -26,7 +26,7 @@ Classify the change according to the following categories:
 
 ## max-import-export
 ### Added
-- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These can be scalars (single limit applied across the year) or timeseries limits. The inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw**.
+- **ElectricUtility** inputs: **grid_import_limit_kw** and **grid_export_limit_kw**. These can be scalars (single limit applied across the year), monthly arrays of length 12 (each value applied to every time step in that month), or timeseries limits. The inputs can be utilized in a REopt MPC run as well by specifying a scalar or a vector with length equal to **ElectricLoad.loads_kw** (length-12 arrays are not expanded to months in MPC).
 - **ElectricUtility** input **apply_grid_limits_in_bau** (defaults to True) provides the option to ignore the grid limits in the BAU case. 
 - `src/results/financial.jl`: **Financial** outputs **year_one_other_annual_costs_before_tax** and **year_one_other_annual_costs_after_tax**.
 - `src/core/financial.jl`: **Financial** inputs **other_capital_costs_bau** and **other_annual_costs_bau**, which are applied in the BAU case only. They are always assumed to be incurred by the site (offtaker), even when **third_party_ownership** is true. 
