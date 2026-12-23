@@ -2,24 +2,26 @@
 """
 `Financial` results keys:
 - `lcc` Optimal lifecycle cost
-- `lifecycle_generation_tech_capital_costs` LCC component. Net capital costs for all generation technologies, in present value, including replacement costs and incentives. This value does not include offgrid_other_capital_costs.
-- `lifecycle_storage_capital_costs` LCC component. Net capital costs for all storage technologies, in present value, including replacement costs and incentives. This value does not include offgrid_other_capital_costs.
+- `lifecycle_generation_tech_capital_costs` LCC component. Net capital costs for all generation technologies, in present value, including replacement costs and incentives. This value does not include other_capital_costs_optimal.
+- `lifecycle_storage_capital_costs` LCC component. Net capital costs for all storage technologies, in present value, including replacement costs and incentives. This value does not include other_capital_costs_optimal.
 - `lifecycle_om_costs_after_tax` LCC component. Present value of all O&M costs, after tax. (does not include fuel costs)
 - `lifecycle_fuel_costs_after_tax` LCC component. Present value of all fuel costs over the analysis period, after tax.
 - `lifecycle_chp_standby_cost_after_tax` LCC component. Present value of all CHP standby charges, after tax.
 - `lifecycle_elecbill_after_tax` LCC component. Present value of all electric utility charges, including compensation for exports, after tax. 
 - `lifecycle_production_incentive_after_tax` LCC component. Present value of all production-based incentives, after tax.
-- `lifecycle_offgrid_other_annual_costs_after_tax` LCC component. Present value of offgrid_other_annual_costs over the analysis period, after tax. 
-- `lifecycle_offgrid_other_capital_costs` LCC component. Equal to offgrid_other_capital_costs with straight line depreciation applied over analysis period. The depreciation expense is assumed to reduce the owner's taxable income.
+- `lifecycle_other_annual_costs_after_tax` LCC component. Present value of other_annual_costs_optimal (other_annual_costs_bau in the BAU case) over the analysis period, after tax. Owner costs (scaled by the third party factor) in the optimal case; offtaker costs in the BAU case.
+- `lifecycle_other_capital_costs` LCC component. Equal to other_capital_costs_optimal (other_capital_costs_bau in the BAU case) with straight line depreciation applied over analysis period. The depreciation expense reduces the owner's taxable income in the optimal case and the offtaker's in the BAU case.
 - `lifecycle_outage_cost` LCC component. Expected outage cost. 
 - `lifecycle_MG_upgrade_and_fuel_cost` LCC component. Cost to upgrade generation and storage technologies to be included in microgrid, plus expected microgrid fuel costs, assuming outages occur in first year with specified probabilities.
 - `lifecycle_om_costs_before_tax` Present value of all O&M costs, before tax.
-- `year_one_total_operating_cost_before_tax` Year one total operating costs, before tax. Includes energy costs, export value, O&M, fuel, and standby costs.
-- `year_one_total_operating_cost_after_tax` Year one total operating costs, after tax. Includes energy costs, export value, O&M, fuel, and standby costs.
+- `year_one_total_operating_cost_before_tax` Year one total operating costs, before tax. Includes energy costs, export value, O&M, fuel, standby, and other annual costs.
+- `year_one_total_operating_cost_after_tax` Year one total operating costs, after tax. Includes energy costs, export value, O&M, fuel, standby, and other annual costs.
 - `year_one_fuel_cost_before_tax` Year one fuel costs, before tax. Does not include fuel use during outages if using multiple outage modeling.
 - `year_one_fuel_cost_after_tax` Year one fuel costs, after tax. Does not include fuel use during outages if using multiple outage modeling.
 - `year_one_om_costs_before_tax` Year one O&M costs, before tax.
 - `year_one_om_costs_after_tax` Year one O&M costs, after tax.
+- `year_one_other_annual_costs_before_tax` Year one other_annual_costs_optimal (other_annual_costs_bau in the BAU case), before tax.
+- `year_one_other_annual_costs_after_tax` Year one other_annual_costs_optimal (other_annual_costs_bau in the BAU case), after the owner's (optimal) or offtaker's (BAU) tax.
 - `year_one_chp_standby_cost_after_tax` Year one CHP standby costs, after tax.
 - `year_one_chp_standby_cost_before_tax` Year one CHP standby costs, before tax.
 - `lifecycle_capital_costs_plus_om_after_tax` Capital cost for all technologies plus present value of operations and maintenance over anlaysis period. 
@@ -70,8 +72,11 @@ function add_financial_results(m::JuMP.AbstractModel, p::REoptInputs, d::Dict; _
     if !(Symbol("GHPCapCosts"*_n) in keys(m.obj_dict)) # GHP not currently included in multi-node modeling  
         m[Symbol("GHPCapCosts"*_n)] = 0.0
     end
-    if !(Symbol("OffgridOtherCapexAfterDepr"*_n) in keys(m.obj_dict))
-        m[Symbol("OffgridOtherCapexAfterDepr"*_n)] = 0.0
+    if !(Symbol("OtherCapexAfterDepr"*_n) in keys(m.obj_dict))
+        m[Symbol("OtherCapexAfterDepr"*_n)] = 0.0
+    end
+    if !(Symbol("OtherAnnualCostsAfterTax"*_n) in keys(m.obj_dict))
+        m[Symbol("OtherAnnualCostsAfterTax"*_n)] = 0.0
     end
     if !(Symbol("AvoidedCapexByGHP"*_n) in keys(m.obj_dict))
         m[Symbol("AvoidedCapexByGHP"*_n)] = 0.0
@@ -111,13 +116,8 @@ function add_financial_results(m::JuMP.AbstractModel, p::REoptInputs, d::Dict; _
     r["year_one_chp_standby_cost_before_tax"] = r["year_one_chp_standby_cost_after_tax"] / (1 - p.s.financial.offtaker_tax_rate_fraction)
     r["lifecycle_elecbill_after_tax"] = value(m[Symbol("TotalElecBill"*_n)]) * (1 - p.s.financial.offtaker_tax_rate_fraction)  # Total utility bill 
     r["lifecycle_production_incentive_after_tax"] = value(m[Symbol("TotalProductionIncentive"*_n)])  * (1 - p.s.financial.owner_tax_rate_fraction)  # Production incentives
-    if p.s.settings.off_grid_flag # Offgrid other annual and capital costs
-        r["lifecycle_offgrid_other_annual_costs_after_tax"] = p.s.financial.offgrid_other_annual_costs * p.pwf_om * (1 - p.s.financial.owner_tax_rate_fraction)
-        r["lifecycle_offgrid_other_capital_costs"] = m[:OffgridOtherCapexAfterDepr]
-    else
-        r["lifecycle_offgrid_other_annual_costs_after_tax"] = 0.0
-        r["lifecycle_offgrid_other_capital_costs"] = 0.0
-    end
+    r["lifecycle_other_annual_costs_after_tax"] = value(m[Symbol("OtherAnnualCostsAfterTax"*_n)])
+    r["lifecycle_other_capital_costs"] = value(m[Symbol("OtherCapexAfterDepr"*_n)])
     if !isempty(p.s.electric_utility.outage_durations)  # Outage and MG upgrade & fuel costs
         r["lifecycle_outage_cost"] = value(m[:ExpectedOutageCost])
         r["lifecycle_MG_upgrade_and_fuel_cost"] = value(m[:mgTotalTechUpgradeCost] + m[:dvMGStorageUpgradeCost] + m[:ExpectedMGFuelCost]) 
@@ -129,9 +129,12 @@ function add_financial_results(m::JuMP.AbstractModel, p::REoptInputs, d::Dict; _
 
     r["year_one_om_costs_before_tax"] = r["lifecycle_om_costs_before_tax"] / (p.pwf_om * p.third_party_factor)
     r["year_one_om_costs_after_tax"] = r["lifecycle_om_costs_after_tax"] / (p.pwf_om * p.third_party_factor)
+    _, other_annual, other_tax_rate, _, other_factor = other_costs_inputs(p)
+    r["year_one_other_annual_costs_before_tax"] = other_annual
+    r["year_one_other_annual_costs_after_tax"] = other_annual * (1 - other_tax_rate)
     
     r["lifecycle_capital_costs"] = value(m[Symbol("TotalTechCapCosts"*_n)] + m[Symbol("TotalStorageCapCosts"*_n)] + m[Symbol("GHPCapCosts"*_n)] + m[Symbol("ExistingBoilerCost"*_n)] + m[Symbol("ExistingChillerCost"*_n)] +
-        m[Symbol("OffgridOtherCapexAfterDepr"*_n)] - m[Symbol("AvoidedCapexByGHP"*_n)] - m[Symbol("ResidualGHXCapCost"*_n)] - m[Symbol("AvoidedCapexByASHP"*_n)]
+        m[Symbol("OtherCapexAfterDepr"*_n)] - m[Symbol("AvoidedCapexByGHP"*_n)] - m[Symbol("ResidualGHXCapCost"*_n)] - m[Symbol("AvoidedCapexByASHP"*_n)]
     )
     if !isempty(p.s.electric_utility.outage_durations)
         r["lifecycle_capital_costs"]  += value(m[:mgTotalTechUpgradeCost] + m[:dvMGStorageUpgradeCost])
@@ -140,7 +143,10 @@ function add_financial_results(m::JuMP.AbstractModel, p::REoptInputs, d::Dict; _
 
     r["initial_capital_costs"] = value(m[Symbol("InitialCapexNoIncentives"*_n)]) 
     future_replacement_cost, present_replacement_cost = replacement_costs_future_and_present(m, p; _n=_n)
-    r["initial_capital_costs_after_incentives"] = r["lifecycle_capital_costs"] / p.third_party_factor - present_replacement_cost
+    # Site-incurred (BAU) other capital costs are not scaled by the third party factor
+    other_capex_lcc = value(m[Symbol("OtherCapexAfterDepr"*_n)])
+    r["initial_capital_costs_after_incentives"] = (r["lifecycle_capital_costs"] - other_capex_lcc) / p.third_party_factor + 
+        other_capex_lcc / other_factor - present_replacement_cost
 
     r["replacements_future_cost_after_tax"] = future_replacement_cost 
     r["replacements_present_cost_after_tax"] = present_replacement_cost 

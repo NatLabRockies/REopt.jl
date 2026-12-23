@@ -133,6 +133,13 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 		m[Symbol(ex_name)] = 0
 		ex_name = "ExistingChillerCost"*_n
 		m[Symbol(ex_name)] = 0
+
+		other_capex, other_annual, other_tax_rate, other_discount_rate, other_factor = other_costs_inputs(p)
+		other_capex_depr_savings = get_other_capex_depreciation_savings(other_capex, other_discount_rate, 
+			p.s.financial.analysis_years, other_tax_rate)
+		m[Symbol("OtherCapexAfterDepr"*_n)] = other_factor * (other_capex - other_capex_depr_savings)
+		m[Symbol("OtherAnnualCostsAfterTax"*_n)] = other_factor * other_annual * (1 - other_tax_rate) *
+			annuity(p.s.financial.analysis_years, p.s.financial.om_cost_escalation_rate_fraction, other_discount_rate)
 	
 		#################################  Objective Function   ########################################
 		m[Symbol("Costs"*_n)] = @expression(m,
@@ -144,7 +151,10 @@ function add_variables!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}
 			m[Symbol("TotalPerUnitSizeOMCosts"*_n)] * (1 - p.s.financial.owner_tax_rate_fraction) +
 	
 			# Utility Bill, tax deductible for offtaker, including export benefit
-			m[Symbol("TotalElecBill"*_n)] * (1 - p.s.financial.offtaker_tax_rate_fraction)
+			m[Symbol("TotalElecBill"*_n)] * (1 - p.s.financial.offtaker_tax_rate_fraction) +
+
+			# Additional annual costs (tax deductible for owner) and depreciable capital costs
+			m[Symbol("OtherAnnualCostsAfterTax"*_n)] + m[Symbol("OtherCapexAfterDepr"*_n)]
 		);
     end
 end
@@ -210,6 +220,10 @@ function build_reopt!(m::JuMP.AbstractModel, ps::AbstractVector{REoptInputs{T}})
     
         if !isempty(p.s.electric_tariff.export_bins)
             add_export_constraints(m, p; _n=_n)
+        end
+
+        if !isempty(p.s.electric_utility.grid_import_limit_kw)
+            add_grid_import_limit_constraints(m, p; _n=_n)
         end
     
         if !isempty(p.s.electric_tariff.monthly_demand_rates)

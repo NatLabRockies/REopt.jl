@@ -5,7 +5,10 @@
     net_metering_limit_kw::Real = 0, # Upper limit on the total capacity of technologies that can participate in net metering agreement.
     interconnection_limit_kw::Real = 1.0e9, # Limit on total electric system capacity size that can be interconnected to the grid 
     allow_simultaneous_export_import::Bool = true,  # if true the site has two meters (in effect). Set to false if the export rate is greater than the cost of energy (otherwise, REopt will export before meeting site load).
-    
+    grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on purchases from the grid. Can be scalar, monthly (length 12, applied to every time step in each month), or timeseries (aligned with time_steps_per_hour). 
+    grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar, monthly (length 12, applied to every time step in each month), or timeseries (aligned with time_steps_per_hour).
+    apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well. An error is thrown if the estimated BAU net load (gross load minus existing PV, CHP, and Generator capacity if it can run outside outages) exceeds grid_import_limit_kw in any time step with the grid. 
+
     # Single Outage Modeling Inputs (Outage Modeling Option 1):
     outage_start_time_step::Int=0,  # for modeling a single outage, with critical load spliced into the baseline load ...
     outage_end_time_step::Int=0,  # ... utility production_factor = 0 during the outage
@@ -55,6 +58,10 @@
     cambium_cef_metric::String = "cef_load", # Options = ["cef_load", "cef_gen"] # cef_load is the fraction of generation that is clean, for the generation that is allocated to a region’s end-use load; cef_gen is the fraction of generation that is clean within a region
     renewable_energy_fraction_series::Union{Real,Array{<:Real,1}} = Float64[], # Fraction of energy supplied by the grid that is renewable. Can be scalar or timeseries (aligned with time_steps_per_hour)
 ```
+!!! note "Grid limits"
+    Grid import and export limits can be applied in both the optimized and BAU scenarios (default) or just in the optimized scenario.
+    If grid limits are **not** applied in the BAU scenario, users can consider setting `Financial | other_capital (or annual)_costs_bau` to the expected cost of 
+    any upgrades needed to avoid exceeding the grid import limit (or to increase the limit above BAU load) in the BAU scenario.
 
 !!! note "Outage modeling"
     # Indexing
@@ -140,6 +147,9 @@ struct ElectricUtility
     net_metering_limit_kw::Real 
     interconnection_limit_kw::Real
     transmission_limit_kw::Real
+    grid_import_limit_kw::Array{<:Real,1}
+    grid_export_limit_kw::Array{<:Real,1}
+    apply_grid_limits_in_bau::Bool
 
     function ElectricUtility(;
 
@@ -159,8 +169,11 @@ struct ElectricUtility
         # Inputs for ElectricUtility
         net_metering_limit_kw::Real = 0, # Upper limit on the total capacity of technologies that can participate in net metering agreement.
         interconnection_limit_kw::Real = 1.0e9,
-        transmission_limit_kw::Real = 1.0e9, #Upper limit on purchases from or exports to the grid
+        transmission_limit_kw::Real = 1.0e9, #Upper limit on purchases from or exports to the grid. If simultaneous export/import is allowed, this limit applies to the combined import and export. Can use grid_import and grid_export limits to separately limit these or apply a timeseries limit.
         allow_simultaneous_export_import::Bool=true,  # if true the site has two meters (in effect)
+        grid_import_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on purchases from the grid. Can be scalar, monthly (length 12), or timeseries (aligned with time_steps_per_hour). 
+        grid_export_limit_kw::Union{Real,Array{<:Real,1}} = Float64[], # Upper limit on exports to the grid. Can be scalar, monthly (length 12), or timeseries (aligned with time_steps_per_hour). 
+        apply_grid_limits_in_bau::Bool = true, # If true, apply grid_import_limit_kw and grid_export_limit_kw in the BAU scenario as well. 
 
         outage_start_time_step::Int=0,  # for modeling a single outage, with critical load spliced into the baseline load ...
         outage_end_time_step::Int=0,  # ... utility production_factor = 0 during the outage
@@ -345,6 +358,13 @@ struct ElectricUtility
             throw(@error("Sum of ElectricUtility inputs outage_probabilities must be equal to 1"))
         end
 
+        if !isempty(grid_import_limit_kw)
+            grid_import_limit_kw = grid_limit_series(grid_import_limit_kw, "grid_import_limit_kw", time_steps_per_hour, is_MPC, load_year)
+        end
+        if !isempty(grid_export_limit_kw)
+            grid_export_limit_kw = grid_limit_series(grid_export_limit_kw, "grid_export_limit_kw", time_steps_per_hour, is_MPC, load_year)
+        end
+
         new(
             is_MPC ? "" : avert_emissions_region,
             is_MPC || isnothing(meters_to_region) ? typemax(Int64) : meters_to_region,
@@ -368,8 +388,32 @@ struct ElectricUtility
             scenarios,
             net_metering_limit_kw,
             interconnection_limit_kw,
-            transmission_limit_kw
+            transmission_limit_kw,
+            grid_import_limit_kw,
+            grid_export_limit_kw,
+            apply_grid_limits_in_bau
         )
+    end
+end
+
+function grid_limit_series(limit::Union{Real,Array{<:Real,1}}, name::String, time_steps_per_hour::Int, is_MPC::Bool, load_year::Int)
+    if any(limit .< 0)
+        throw(@error("ElectricUtility input $(name) must be non-negative."))
+    elseif is_MPC
+        # Horizon is unknown here; MPCInputs expands one-element arrays to the MPC horizon
+        return limit isa Real ? [Float64(limit)] : Float64.(limit)
+    elseif length(limit) == 1
+        return fill(Float64(first(limit)), 8760*time_steps_per_hour)
+    elseif length(limit) == 12
+        monthly_time_steps = get_monthly_time_steps(load_year, time_steps_per_hour=time_steps_per_hour)
+        return Float64[limit[mth] for mth in 1:12 for _ in monthly_time_steps[mth]]
+    elseif length(limit) == 8760*time_steps_per_hour
+        return Float64.(limit)
+    elseif length(limit) == 8760
+        @warn("ElectricUtility input $(name) has been adjusted to align with time_steps_per_hour of $(time_steps_per_hour).")
+        return repeat(Float64.(limit), inner=time_steps_per_hour)
+    else
+        throw(@error("ElectricUtility input $(name) must be a scalar or have length 12, 8760, or 8760*time_steps_per_hour ($(8760*time_steps_per_hour)); got length $(length(limit))."))
     end
 end
 

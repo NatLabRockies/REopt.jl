@@ -132,8 +132,8 @@ function reopt_results(m::JuMP.AbstractModel, p::REoptInputs; _n="")
         end
     end
     
-    d["Financial"]["year_one_total_operating_cost_before_tax"] = d["ElectricTariff"]["year_one_bill_before_tax"] - d["ElectricTariff"]["year_one_export_benefit_before_tax"] + d["Financial"]["year_one_chp_standby_cost_before_tax"] + d["Financial"]["year_one_fuel_cost_before_tax"] + d["Financial"]["year_one_om_costs_before_tax"]
-    d["Financial"]["year_one_total_operating_cost_after_tax"] = d["ElectricTariff"]["year_one_bill_after_tax"] - d["ElectricTariff"]["year_one_export_benefit_after_tax"] + d["Financial"]["year_one_chp_standby_cost_after_tax"] + d["Financial"]["year_one_fuel_cost_after_tax"] + d["Financial"]["year_one_om_costs_after_tax"]
+    d["Financial"]["year_one_total_operating_cost_before_tax"] = d["ElectricTariff"]["year_one_bill_before_tax"] - d["ElectricTariff"]["year_one_export_benefit_before_tax"] + d["Financial"]["year_one_chp_standby_cost_before_tax"] + d["Financial"]["year_one_fuel_cost_before_tax"] + d["Financial"]["year_one_om_costs_before_tax"] + d["Financial"]["year_one_other_annual_costs_before_tax"]
+    d["Financial"]["year_one_total_operating_cost_after_tax"] = d["ElectricTariff"]["year_one_bill_after_tax"] - d["ElectricTariff"]["year_one_export_benefit_after_tax"] + d["Financial"]["year_one_chp_standby_cost_after_tax"] + d["Financial"]["year_one_fuel_cost_after_tax"] + d["Financial"]["year_one_om_costs_after_tax"] + d["Financial"]["year_one_other_annual_costs_after_tax"]
     
     return d
 end
@@ -171,6 +171,10 @@ function combine_results(p::REoptInputs, bau::Dict, opt::Dict, bau_scenario::BAU
         ("Financial", "lifecycle_MG_upgrade_and_fuel_cost"),
         ("Financial", "initial_capital_costs_after_incentives"),
         ("Financial", "lifecycle_capital_costs"),
+        ("Financial", "lifecycle_other_capital_costs"),
+        ("Financial", "lifecycle_other_annual_costs_after_tax"),
+        ("Financial", "year_one_other_annual_costs_before_tax"),
+        ("Financial", "year_one_other_annual_costs_after_tax"),
         ("ElectricTariff", "year_one_energy_cost_before_tax"),
         ("ElectricTariff", "year_one_demand_cost_before_tax"),
         ("ElectricTariff", "year_one_fixed_cost_before_tax"),

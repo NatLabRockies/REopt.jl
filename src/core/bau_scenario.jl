@@ -102,6 +102,8 @@ function BAUScenario(s::Scenario)
     financial = deepcopy(s.financial)
     financial.min_initial_capital_costs_before_incentives = nothing
     financial.max_initial_capital_costs_before_incentives = nothing
+    financial.other_capital_costs_optimal = 0.0
+    financial.other_annual_costs_optimal = 0.0
     
     t0, tf = s.electric_utility.outage_start_time_step, s.electric_utility.outage_end_time_step
     #=
@@ -131,6 +133,13 @@ function BAUScenario(s::Scenario)
     =#
     site = bau_site(s.site)
 
+    electric_utility = s.electric_utility
+    if !s.electric_utility.apply_grid_limits_in_bau # Remove bau constraints
+        electric_utility = deepcopy(s.electric_utility)
+        empty!(electric_utility.grid_import_limit_kw)
+        empty!(electric_utility.grid_export_limit_kw)
+    end
+
     chps = CHP[]
     for chp in s.chps
         if chp.existing_kw > 0
@@ -148,7 +157,7 @@ function BAUScenario(s::Scenario)
         storage, 
         s.electric_tariff, 
         elec_load, 
-        s.electric_utility, 
+        electric_utility, 
         financial,
         generator,
         s.dhw_load,

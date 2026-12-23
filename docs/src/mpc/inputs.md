@@ -185,9 +185,3 @@ REopt.MPCGenerator
 
 ## MPCSettings
 The MPCSettings is the same as the [Settings](@ref).
-
-
-## MPCLimits
-```@docs
-REopt.MPCLimits
-```
