@@ -1130,9 +1130,9 @@ else  # run HiGHS tests
             =#
             N, C, A, Cb, Ab = 20, 10000.0, 1000.0, 5000.0, 500.0
             offtaker_disc, offtaker_tax, owner_disc, owner_tax = 0.08, 0.20, 0.10, 0.30
-            annuity(disc) = sum(1 / (1 + disc)^y for y in 1:N)
+            pwf(disc) = REopt.annuity(N, 0.0, disc)
             # Capital cost minus straight-line depreciation tax savings, plus after-tax annual cost, in present value
-            pv_after_tax(cap, ann, disc, tax) = cap - (cap / N * tax) * annuity(disc) + ann * (1 - tax) * annuity(disc)
+            pv_after_tax(cap, ann, disc, tax) = cap - (cap / N * tax) * pwf(disc) + ann * (1 - tax) * pwf(disc)
 
             function run_case(third_party)
                 d = Dict(
@@ -1176,7 +1176,7 @@ else  # run HiGHS tests
                 owner_pv = pv_after_tax(C, A, owner_disc, owner_tax)
                 site_pv = pv_after_tax(Cb, Ab, offtaker_disc, offtaker_tax)
                 # Owner costs are converted to the offtaker's perspective by the third party factor; site costs are not
-                third_party_factor = (annuity(offtaker_disc) * (1 - offtaker_tax)) / (annuity(owner_disc) * (1 - owner_tax))
+                third_party_factor = (pwf(offtaker_disc) * (1 - offtaker_tax)) / (pwf(owner_disc) * (1 - owner_tax))
                 @test f["lifecycle_other_capital_costs"] + f["lifecycle_other_annual_costs_after_tax"] ≈ third_party_factor * owner_pv rtol=1e-6
                 @test f["lifecycle_other_capital_costs_bau"] + f["lifecycle_other_annual_costs_after_tax_bau"] ≈ site_pv rtol=1e-6
                 @test f["npv"] ≈ site_pv - third_party_factor * owner_pv atol=1.0
