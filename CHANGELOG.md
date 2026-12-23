@@ -24,6 +24,11 @@ Classify the change according to the following categories:
     ### Deprecated
     ### Removed
 
+## remove-tiers-without-flat-demand
+### Fixed
+- `src/core/electric_tariff.jl`: **remove_tiers** = _true_ no longer throws a _BoundsError_ for URDB rates without a **flatdemandstructure** (no monthly demand charge), such as energy-only rates or rates with only TOU demand charges. `remove_tiers_from_urdb_rate` indexed the empty monthly demand rate matrix because **n_monthly_demand_tiers** is 1 for these rates.
+- `test/runtests.jl`: added a `"remove_tiers with no monthly demand rates"` testset.
+
 ## v1.1.0
 ### Added
 - `src/core/chp.jl`: optional dual-fuel **CHP** inputs. A second fuel is set with **fuel2_type**, **fuel2_cost_per_mmbtu**, **fuel2_cost_escalation_rate_fraction**, **fuel2_renewable_energy_fraction** and **fuel2_emissions_factor_lb_{CO2,NOx,SO2,PM25}_per_mmbtu**. It is used either to top up a limited fuel 1, with **fuel_max_period** (`"hour"`, `"day"`, `"week"` or `"month"`) and **fuel_max_mmbtu_per_period**, or in place of fuel 1 from **fuel2_switch_start_year** on. **fuel_max_period** without a fuel 2 is a cap on the CHP fuel use. `"custom"` is now an allowed **fuel_type** and **fuel2_type**, with the escalation rate and emissions factors provided as inputs (the renewable fraction defaults to 0.0).

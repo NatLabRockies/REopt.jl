@@ -2104,6 +2104,31 @@ else  # run HiGHS tests
                 @test p.s.electric_tariff.energy_tier_limits[6, 2] ≈ 1.0e10 atol = 1.0
             end
 
+            @testset "remove_tiers with no monthly demand rates" begin
+                # multi_tier_urdb_response.json has tiered energy and TOU demand rates but no
+                # flatdemandstructure, so its monthly demand rates are empty. remove_tiers used to
+                # index into the empty matrix and throw a BoundsError.
+                d = JSON.parsefile("./scenarios/no_techs.json")
+                d["ElectricTariff"] = Dict(
+                    "urdb_response" => JSON.parsefile("./scenarios/multi_tier_urdb_response.json"),
+                    "remove_tiers" => true
+                )
+                s = Scenario(d)
+                @test isempty(s.electric_tariff.monthly_demand_rates)
+                @test size(s.electric_tariff.energy_rates) == (8760, 1)
+                @test s.electric_tariff.n_energy_tiers == 1
+                # TOU demand keeps the last tier: 17.031 $/kW in the period with two tiers, 0 in the other
+                @test size(s.electric_tariff.tou_demand_rates, 2) == 1
+                @test s.electric_tariff.n_tou_demand_tiers == 1
+                @test Set(s.electric_tariff.tou_demand_rates[:, 1]) == Set([0.0, 17.031])
+                model = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
+                results = run_reopt(model, REoptInputs(s))
+                @test results["status"] == "optimal"
+                finalize(backend(model))
+                empty!(model)
+                GC.gc()
+            end
+
             @testset "Tiered TOU Demand" begin
                 data = JSON.parsefile("./scenarios/tiered_tou_demand.json")
                 model = Model(optimizer_with_attributes(HiGHS.Optimizer, "output_flag" => false, "log_to_console" => false))
